@@ -118,7 +118,7 @@ struct PhoneRootView: View {
                     ForEach(Exercise.allCases, id: \.self) { exercise in
                         let activity = WorkoutAnalytics.summarize(model.workouts, exercise: exercise, dates: first..<now)
                         if activity.sessions > 0 {
-                            LabeledContent(exercise.selectionTitle, value: "\(activity.reps) reps").font(.subheadline)
+                            LabeledContent(exercise.selectionTitle, value: WorkoutDisplay.repetitions(activity.reps)).font(.subheadline)
                         }
                     }
                 }
@@ -239,7 +239,7 @@ struct PhoneRootView: View {
     private func finishedCard(_ snapshot: WorkoutSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(snapshot.state.title, systemImage: "flag.checkered").font(.headline)
-            Text("\(snapshot.reps) of \(snapshot.targetReps) reps · \(WorkoutDisplay.duration(snapshot.elapsed))")
+            Text("\(snapshot.reps) of \(WorkoutDisplay.repetitions(snapshot.targetReps)) · \(WorkoutDisplay.duration(snapshot.elapsed))")
             if let completed = model.workouts.first(where: { $0.id == snapshot.id }) {
                 NavigationLink("View workout details") { WorkoutDetails(workout: completed) }
             } else {
@@ -304,7 +304,7 @@ private struct WorkoutRow: View {
                     Text("Experimental")
                 }
                 Text(workout.startedAt.formatted(date: .abbreviated, time: .shortened))
-                Text("\(workout.recordedSets.count) sets · \(workout.reps) reps · \(WorkoutDisplay.duration(workout.duration))")
+                Text("\(WorkoutDisplay.sets(workout.recordedSets.count)) · \(WorkoutDisplay.repetitions(workout.reps)) · \(WorkoutDisplay.duration(workout.duration))")
                 if let heartRate = workout.averageHeartRate {
                     Text("Avg. \(WorkoutDisplay.heartRate(heartRate))")
                 }
@@ -343,7 +343,7 @@ private struct WorkoutDetails: View {
                 ForEach(workout.recordedSets) { set in
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Set \(set.position) · \(set.exercise.selectionTitle)").font(.headline)
-                        Text("\(set.reps) of \(set.targetReps) reps").foregroundStyle(.secondary)
+                        Text("\(set.reps) of \(WorkoutDisplay.repetitions(set.targetReps))").foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
                     if let analysis = set.movementAnalysis {

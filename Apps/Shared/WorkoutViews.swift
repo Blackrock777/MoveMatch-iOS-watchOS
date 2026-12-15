@@ -1,6 +1,14 @@
 import SwiftUI
 
 enum WorkoutDisplay {
+    static func repetitions(_ value: Int) -> String {
+        "\(value.formatted()) \(value == 1 ? "rep" : "reps")"
+    }
+
+    static func sets(_ value: Int) -> String {
+        "\(value.formatted()) \(value == 1 ? "set" : "sets")"
+    }
+
     static func duration(_ time: TimeInterval) -> String {
         let seconds = Int(max(0, time.rounded(.down)))
         if seconds >= 3600 {
@@ -39,7 +47,7 @@ struct RepRing: View {
                 Text(count, format: .number)
                     .font(.system(.largeTitle, design: .rounded, weight: .bold))
                     .monospacedDigit()
-                Text("of \(goal) reps")
+                Text("of \(WorkoutDisplay.repetitions(goal))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

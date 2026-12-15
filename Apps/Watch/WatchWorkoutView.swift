@@ -120,10 +120,10 @@ struct WatchWorkoutView: View {
 
     private var quickWorkoutOptions: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Stepper("\(model.manualBlock.sets) sets", value: $model.manualBlock.sets, in: WorkoutBlock.setRange)
+            Stepper(WorkoutDisplay.sets(model.manualBlock.sets), value: $model.manualBlock.sets, in: WorkoutBlock.setRange)
                 .accessibilityLabel("Number of sets")
                 .accessibilityValue(model.manualBlock.sets.formatted())
-            Stepper("\(model.manualBlock.reps) reps", value: $model.manualBlock.reps, in: WorkoutBlock.repRange)
+            Stepper(WorkoutDisplay.repetitions(model.manualBlock.reps), value: $model.manualBlock.reps, in: WorkoutBlock.repRange)
                 .accessibilityLabel("Repetitions per set")
                 .accessibilityValue(model.manualBlock.reps.formatted())
             if model.manualBlock.sets > 1 {
@@ -215,7 +215,7 @@ struct WatchWorkoutView: View {
 
     private var restPanel: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Set \(model.setPosition) complete · \(model.reps) reps")
+            Text("Set \(model.setPosition) complete · \(WorkoutDisplay.repetitions(model.reps))")
                 .font(.footnote.weight(.semibold))
             if model.setPhase == .resting {
                 Text(WorkoutDisplay.duration(ceil(model.restRemaining)))
@@ -224,8 +224,10 @@ struct WatchWorkoutView: View {
                     .accessibilityLabel("Rest remaining")
                     .accessibilityValue("\(Int(ceil(model.restRemaining))) seconds")
                 if model.status == .running {
-                    Button("Skip Rest", systemImage: "forward.end") { model.skipRest() }
-                    Button("Add 15 Seconds", systemImage: "plus") { model.extendRest() }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { restControls }
+                        VStack(spacing: 6) { restControls }
+                    }
                 }
             } else if model.status == .running {
                 if let next = model.nextExercise, next != model.exercise {
@@ -235,6 +237,16 @@ struct WatchWorkoutView: View {
                     .buttonStyle(.borderedProminent)
             }
         }
+    }
+
+    private var restControls: some View {
+        Group {
+            Button("Skip", systemImage: "forward.end") { model.skipRest() }
+                .accessibilityLabel("Skip rest")
+            Button("+15 s") { model.extendRest() }
+                .accessibilityLabel("Add 15 seconds to rest")
+        }
+        .font(.footnote.weight(.semibold))
     }
 
     private var liveMetrics: some View {

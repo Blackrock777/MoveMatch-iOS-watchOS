@@ -63,6 +63,7 @@ The Watch owns the workout. It writes the completed summary and pending delivery
 
 ## Validation and limitations
 
+- Xcode 27.3 built the iPhone and Watch simulator targets and the signed device Debug bundle. All 36 tests passed on macOS and an iOS 27.2 simulator. A Watch simulator smoke test counted a synthetic set, started rest and reached **Begin Set 2**.
 - The bicep curl algorithm is preserved and covered by its original synthetic tests. Real-world curl accuracy still needs confirmation. Lateral raises and Motion Insights remain experimental until measured on physical hardware.
 - The Watch senses one wrist. Grip rotation, loose fit, torso movement and exercises with similar wrist trajectories can cause missed or extra counts. Motion Insights describe wrist motion relative to your calibration.
 - Allow Apple Health workout writing for Watch background runtime. A motion-only workout pauses when the app is backgrounded. An interrupted app process can lose an in-progress set. Finished local workouts and downloaded routines survive relaunch.
