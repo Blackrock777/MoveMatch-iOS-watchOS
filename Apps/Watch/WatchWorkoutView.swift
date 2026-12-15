@@ -349,33 +349,36 @@ private struct WatchValueControl: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             HStack(spacing: 8) {
-                Button {
+                adjustmentButton("Decrease \(Text(title))", symbol: "minus") {
                     value = max(range.lowerBound, value - step)
-                } label: {
-                    Image(systemName: "minus")
-                        .frame(minWidth: 36, minHeight: 36)
                 }
                 .disabled(value <= range.lowerBound)
-                .accessibilityLabel("Decrease")
                 Text(value, format: .number)
                     .font(.title3.bold())
                     .monospacedDigit()
                     .frame(maxWidth: .infinity)
-                Button {
+                adjustmentButton("Increase \(Text(title))", symbol: "plus") {
                     value = min(range.upperBound, value + step)
-                } label: {
-                    Image(systemName: "plus")
-                        .frame(minWidth: 36, minHeight: 36)
                 }
                 .disabled(value >= range.upperBound)
-                .accessibilityLabel("Increase")
             }
-            .buttonStyle(.plain)
         }
         .padding(10)
         .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
+    }
+
+    private func adjustmentButton(_ label: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .frame(width: 44, height: 44)
+                .background(.white.opacity(0.08), in: Circle())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }
 
