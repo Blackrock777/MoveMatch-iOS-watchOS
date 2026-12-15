@@ -51,6 +51,7 @@ final class WatchWorkoutModel {
     private(set) var simulated = false
     private(set) var elapsed: TimeInterval = 0
     private(set) var restRemaining: TimeInterval = 0
+    private(set) var frontRaiseCue: FrontRaiseDetector.Cue?
     private(set) var heartRate: Double?
     private(set) var connection = WatchLink.connecting
     private(set) var summary: WorkoutSummary?
@@ -426,6 +427,8 @@ final class WatchWorkoutModel {
             }
         } else if status == .running, setPhase == .lifting {
             let counted = detector?.ingest(sample) == true
+            let cue = detector?.frontRaiseCue
+            if frontRaiseCue != cue { frontRaiseCue = cue }
             if analyzer?.ingest(time: sample.time, progress: detector?.progress, counted: counted) == true {
                 run?.updateMovementAnalysis(analyzer?.summary)
             }
@@ -466,6 +469,7 @@ final class WatchWorkoutModel {
         if setPhase == .lifting, exercise.usesMotion, let calibration {
             let movement = calibration.detector(curlTuning: tuning)
             detector = movement
+            frontRaiseCue = movement.frontRaiseCue
             if includeMotionInsights, analyzer == nil {
                 analyzer = MovementAnalyzer(topThreshold: movement.topThreshold)
             }
