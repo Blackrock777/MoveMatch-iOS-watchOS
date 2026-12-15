@@ -19,6 +19,7 @@ enum WorkoutDisplay {
 }
 
 struct RepRing: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let count: Int
     let goal: Int
     var lineWidth: CGFloat = 9
@@ -33,6 +34,7 @@ struct RepRing: View {
                 .trim(from: 0, to: progress)
                 .stroke(.cyan.gradient, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: progress)
             VStack(spacing: 0) {
                 Text(count, format: .number)
                     .font(.system(.largeTitle, design: .rounded, weight: .bold))

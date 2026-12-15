@@ -39,9 +39,15 @@ final class WatchWorkoutModel {
 
     var manualBlock = WorkoutBlock()
     var selectedRoutineID: UUID?
+    var includeMotionInsights = false
     var sampleRate = 40.0
     var tuning = CurlTuning() {
-        didSet { if detector != nil, exercise == .bicepCurl { detector = calibration?.detector(curlTuning: tuning) } }
+        didSet {
+            if exercise == .bicepCurl {
+                analyzer?.setTopThreshold(tuning.topThreshold)
+                if detector != nil { detector = calibration?.detector(curlTuning: tuning) }
+            }
+        }
     }
 
     private(set) var screen = Screen.home
@@ -65,6 +71,7 @@ final class WatchWorkoutModel {
     private var bottom: Vector3?
     private var calibration: MovementCalibration?
     private var detector: MovementDetector?
+    @ObservationIgnored private var analyzer: MovementAnalyzer?
     private var useHealth = false
     private var receivedHeartRate = WorkoutHealthService.Metrics()
     private var archive: WorkoutArchive?
@@ -240,7 +247,7 @@ final class WatchWorkoutModel {
     }
 
     #if DEBUG && targetEnvironment(simulator)
-    func startDemo() {
+    func startDemo(shortRestDemo: Bool = false) {
         guard screen == .home, !busy else { return }
         stopCapture()
         resetMetrics()
@@ -249,7 +256,7 @@ final class WatchWorkoutModel {
         useHealth = false
         calibration = MovementCalibration(exercise: .bicepCurl, bottom: .init(1, 0, 0),
                                           top: .init(cos(.pi * 0.6), sin(.pi * 0.6), 0))
-        var demo = manualBlock
+        var demo = shortRestDemo ? WorkoutBlock(sets: 2, reps: 1, restSeconds: 5) : manualBlock
         demo.exercise = .bicepCurl
         run = WorkoutRun(startedAt: .now, uptime: uptime, blocks: [demo])
         screen = .live
@@ -298,6 +305,7 @@ final class WatchWorkoutModel {
     func beginNextSet() {
         guard setPhase == .ready, status == .running else { return }
         run?.beginNextSet()
+        analyzer = nil
         if setPhase == .preparing {
             showCalibration()
             publish(force: true)
@@ -395,6 +403,7 @@ final class WatchWorkoutModel {
         ticker?.cancel()
         elapsed = 0
         restRemaining = 0
+        analyzer = nil
         heartRate = nil
         receivedHeartRate = .init()
         summary = nil
@@ -420,9 +429,15 @@ final class WatchWorkoutModel {
                 if abs(progress - poseProgress) > 0.04 || progress == 0 { poseProgress = progress }
             case .captured(let pose): acceptPose(pose)
             }
-        } else if status == .running, setPhase == .lifting, detector?.ingest(sample) == true {
-            let reachedGoal = run?.recordRep(at: uptime) == true
-            didChangeReps(reachedGoal: reachedGoal, previous: .lifting)
+        } else if status == .running, setPhase == .lifting {
+            let counted = detector?.ingest(sample) == true
+            if analyzer?.ingest(time: sample.time, progress: detector?.progress, counted: counted) == true {
+                run?.updateMovementAnalysis(analyzer?.summary)
+            }
+            if counted {
+                let reachedGoal = run?.recordRep(at: uptime) == true
+                didChangeReps(reachedGoal: reachedGoal, previous: .lifting)
+            }
         }
 
         #if DEBUG
@@ -440,6 +455,7 @@ final class WatchWorkoutModel {
         if previous == .lifting, setPhase != .lifting {
             motion.stop()
             detector = nil
+            analyzer?.discardCandidate()
         }
         updateTimers()
         if previous != setPhase || reachedGoal { publish(force: true) }
@@ -454,6 +470,9 @@ final class WatchWorkoutModel {
     private func beginTracking() {
         if setPhase == .lifting, let calibration {
             detector = calibration.detector(curlTuning: tuning)
+            if includeMotionInsights, analyzer == nil {
+                analyzer = MovementAnalyzer(topThreshold: exercise == .bicepCurl ? tuning.topThreshold : 0.80)
+            }
             do { try startMotion() }
             catch { motionFailed(error) }
         }
@@ -465,6 +484,7 @@ final class WatchWorkoutModel {
         run?.pause(at: uptime)
         stopCapture()
         detector = nil
+        analyzer?.discardCandidate()
         updateTimers()
         publish(force: true)
     }

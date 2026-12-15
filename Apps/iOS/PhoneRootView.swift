@@ -346,10 +346,39 @@ private struct WorkoutDetails: View {
                         Text("\(set.reps) of \(set.targetReps) reps").foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
+                    if let analysis = set.movementAnalysis {
+                        SetMotionInsightsView(analysis: analysis)
+                    }
                 }
             }
         }
         .navigationTitle(workout.displayName)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct SetMotionInsightsView: View {
+    let analysis: MovementAnalysisSummary
+
+    var body: some View {
+        DisclosureGroup("Motion insights · Experimental") {
+            LabeledContent("Measured reps", value: analysis.measuredReps.formatted())
+            LabeledContent("Partial wrist arcs", value: analysis.partialArcs.formatted())
+            if let duration = analysis.averageDuration, let rise = analysis.averageRise,
+               let lowering = analysis.averageLowering, let range = analysis.averageRelativeRange {
+                LabeledContent("Average measured rep", value: "\(seconds(duration)) s")
+                LabeledContent("Average tempo", value: "\(seconds(rise)) s up · \(seconds(lowering)) s down")
+                LabeledContent("Average wrist range", value: "\(range.formatted(.percent.precision(.fractionLength(0)))) of calibration")
+            }
+            if let spread = analysis.relativeRangeSpread {
+                LabeledContent("Range variation", value: "\((spread * 100).formatted(.number.precision(.fractionLength(0)))) percentage points")
+            }
+            Text("Estimates from wrist motion. Counts here reflect sensor detections before any manual corrections.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private func seconds(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(1)))
     }
 }

@@ -51,7 +51,10 @@ struct WatchWorkoutView: View {
         }
         #if DEBUG && targetEnvironment(simulator)
         .onAppear {
-            if ProcessInfo.processInfo.arguments.contains("--synthetic-demo") {
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("--synthetic-gym-demo") {
+                model.startDemo(shortRestDemo: true)
+            } else if arguments.contains("--synthetic-demo") {
                 model.startDemo()
             }
         }
@@ -96,6 +99,14 @@ struct WatchWorkoutView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(model.busy)
             if model.busy { ProgressView("Preparing…") }
+            Toggle("Motion Insights", isOn: $model.includeMotionInsights)
+                .font(.footnote)
+                .accessibilityHint("Experimental wrist motion summaries")
+                .disabled(model.busy)
+            if model.includeMotionInsights {
+                Text("Experimental · Reports wrist range and tempo.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
             Label(model.connection.title, systemImage: model.connection.icon)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -249,6 +260,11 @@ struct WatchWorkoutView: View {
             WorkoutMetric(title: "Duration", value: WorkoutDisplay.duration(result.duration), symbol: "timer")
             WorkoutMetric(title: "Avg. heart rate", value: WorkoutDisplay.heartRate(result.averageHeartRate), symbol: "heart.fill", sensitive: true)
             WorkoutMetric(title: "Active energy", value: WorkoutDisplay.energy(result.activeEnergy), symbol: "flame", sensitive: true)
+            if result.recordedSets.contains(where: { $0.movementAnalysis != nil }) {
+                Text(model.simulated ? "Synthetic motion insights" : "Experimental motion insights in iPhone history")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             if !model.simulated {
                 Text(model.summarySyncStatus).font(.footnote).foregroundStyle(.secondary)
             }

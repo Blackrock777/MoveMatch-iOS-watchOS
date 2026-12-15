@@ -14,6 +14,7 @@ public struct WorkoutRun: Sendable {
     private var setIndex = 0
     private var pastSets: [RecordedWorkoutSet] = []
     private var celebratedGoal = false
+    private var movementAnalysis: MovementAnalysisSummary?
     private var restDeadline: TimeInterval?
     private var pausedRest: TimeInterval?
     private var runningSince: TimeInterval?
@@ -106,6 +107,12 @@ public struct WorkoutRun: Sendable {
         setIndex += 1
         reps = 0
         celebratedGoal = false
+        movementAnalysis = nil
+    }
+
+    public mutating func updateMovementAnalysis(_ result: MovementAnalysisSummary?) {
+        guard status == .running, phase == .lifting else { return }
+        movementAnalysis = result
     }
 
     public mutating func finishCalibration() {
@@ -166,7 +173,7 @@ public struct WorkoutRun: Sendable {
     }
 
     private var currentSet: RecordedWorkoutSet {
-        .init(position: setPosition, exercise: exercise, targetReps: targetReps, reps: reps)
+        .init(position: setPosition, exercise: exercise, targetReps: targetReps, reps: reps, movementAnalysis: movementAnalysis)
     }
 
     private mutating func clearRest() {
