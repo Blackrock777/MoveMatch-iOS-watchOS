@@ -1,0 +1,106 @@
+import Foundation
+
+public enum Exercise: String, Codable, Sendable {
+    case bicepCurl
+
+    public var name: String { "Bicep Curl" }
+}
+
+public enum WorkoutStatus: String, Codable, Sendable {
+    case running, paused, finishing, finished, interrupted
+
+    public var isTerminal: Bool { self == .finished || self == .interrupted }
+
+    public var title: String {
+        switch self {
+        case .running: "In progress"
+        case .paused: "Paused"
+        case .finishing: "Saving workout"
+        case .finished: "Finished"
+        case .interrupted: "Interrupted"
+        }
+    }
+}
+
+public enum WorkoutCompletion: String, Codable, Sendable {
+    case goalReached, belowGoal, interrupted
+
+    public var title: String {
+        switch self {
+        case .goalReached: "Goal reached"
+        case .belowGoal: "Finished below goal"
+        case .interrupted: "Workout interrupted"
+        }
+    }
+}
+
+public struct WorkoutSummary: Codable, Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public let exercise: Exercise
+    public let startedAt: Date
+    public let endedAt: Date
+    public let duration: TimeInterval
+    public let targetReps: Int
+    public let reps: Int
+    public let averageHeartRate: Double?
+    public let activeEnergy: Double?
+    public let completion: WorkoutCompletion
+
+    public init(
+        id: UUID, exercise: Exercise = .bicepCurl, startedAt: Date, endedAt: Date,
+        duration: TimeInterval, targetReps: Int, reps: Int,
+        averageHeartRate: Double? = nil, activeEnergy: Double? = nil,
+        completion: WorkoutCompletion
+    ) {
+        self.id = id
+        self.exercise = exercise
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.duration = duration
+        self.targetReps = targetReps
+        self.reps = reps
+        self.averageHeartRate = averageHeartRate
+        self.activeEnergy = activeEnergy
+        self.completion = completion
+    }
+}
+
+public struct WorkoutSnapshot: Codable, Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public let exercise: Exercise
+    public let startedAt: Date
+    public let sequence: UInt64
+    public let updatedAt: Date
+    public let targetReps: Int
+    public let reps: Int
+    public let heartRate: Double?
+    public let elapsed: TimeInterval
+    public let state: WorkoutStatus
+
+    public init(
+        id: UUID, exercise: Exercise = .bicepCurl, startedAt: Date, sequence: UInt64,
+        updatedAt: Date, targetReps: Int, reps: Int, heartRate: Double?,
+        elapsed: TimeInterval, state: WorkoutStatus
+    ) {
+        self.id = id
+        self.exercise = exercise
+        self.startedAt = startedAt
+        self.sequence = sequence
+        self.updatedAt = updatedAt
+        self.targetReps = targetReps
+        self.reps = reps
+        self.heartRate = heartRate
+        self.elapsed = elapsed
+        self.state = state
+    }
+
+    public func supersedes(_ current: Self?) -> Bool {
+        guard let current else { return true }
+        if current.id == id {
+            return sequence > current.sequence && (!current.state.isTerminal || state.isTerminal)
+        }
+        // Sequence numbers restart for each workout. Older transfers may arrive later.
+        if startedAt != current.startedAt { return startedAt > current.startedAt }
+        return id.uuidString > current.id.uuidString
+    }
+}
