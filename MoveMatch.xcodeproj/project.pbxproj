@@ -678,14 +678,17 @@
 /* Begin XCSwiftPackageProductDependency section */
 		13DD1B162A29A3C7C8EE5F94 /* MoveMatchCore */ = {
 			isa = XCSwiftPackageProductDependency;
+			package = 78B7ADF8C4AC4865859D08B9 /* XCLocalSwiftPackageReference "." */;
 			productName = MoveMatchCore;
 		};
 		28A920D4C8B778AB4B0C9859 /* MoveMatchCore */ = {
 			isa = XCSwiftPackageProductDependency;
+			package = 78B7ADF8C4AC4865859D08B9 /* XCLocalSwiftPackageReference "." */;
 			productName = MoveMatchCore;
 		};
 		97582886EAD8B255F5415BB6 /* MoveMatchCore */ = {
 			isa = XCSwiftPackageProductDependency;
+			package = 78B7ADF8C4AC4865859D08B9 /* XCLocalSwiftPackageReference "." */;
 			productName = MoveMatchCore;
 		};
 /* End XCSwiftPackageProductDependency section */

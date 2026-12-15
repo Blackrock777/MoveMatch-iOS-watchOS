@@ -10,10 +10,10 @@ struct PhoneRootView: View {
     var body: some View {
         TabView(selection: $tab) {
             NavigationStack { dashboard }
-                .tabItem { Label("Dashboard", systemImage: "square.grid.2x2") }
+                .tabItem { Label("Today", systemImage: "square.grid.2x2") }
                 .tag(SectionTab.dashboard)
             NavigationStack { live }
-                .tabItem { Label("Live Workout", systemImage: "waveform.path") }
+                .tabItem { Label("Live", systemImage: "waveform.path") }
                 .tag(SectionTab.live)
             NavigationStack { history }
                 .tabItem { Label("History", systemImage: "clock") }
@@ -25,7 +25,8 @@ struct PhoneRootView: View {
                 .tabItem { Label("Routines", systemImage: "list.bullet.clipboard") }
                 .tag(SectionTab.routines)
         }
-        .tint(Color(red: 0.02, green: 0.48, blue: 0.61))
+        .tint(.cyan)
+        .preferredColorScheme(.dark)
     }
 
     private var dashboard: some View {
@@ -38,8 +39,8 @@ struct PhoneRootView: View {
                         .foregroundStyle(.cyan)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Strength workouts").font(.title.bold())
-                        Text("Start a workout on Apple Watch to count reps and follow your progress here.")
+                        Text("Make every rep count.").font(.largeTitle.bold())
+                        Text("Train on your Watch. See your progress here.")
                             .foregroundStyle(.white.opacity(0.82))
                     }
                     Button {
@@ -56,8 +57,8 @@ struct PhoneRootView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .foregroundStyle(.white)
                 .background(
-                    LinearGradient(colors: [.init(red: 0.035, green: 0.09, blue: 0.15),
-                                            .init(red: 0.04, green: 0.24, blue: 0.29)],
+                    LinearGradient(colors: [.init(red: 0.06, green: 0.14, blue: 0.17),
+                                            .init(red: 0.025, green: 0.07, blue: 0.09)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing),
                     in: RoundedRectangle(cornerRadius: 24)
                 )
@@ -74,7 +75,7 @@ struct PhoneRootView: View {
                             WorkoutRow(workout: newest, showDisclosure: true)
                                 .foregroundStyle(.primary)
                                 .padding(16)
-                                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                                .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
                         }
                         .buttonStyle(.plain)
                     } else {
@@ -126,7 +127,7 @@ struct PhoneRootView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
     }
 
     private func activityMetrics(today: WorkoutActivity, total: WorkoutActivity) -> some View {
@@ -138,18 +139,23 @@ struct PhoneRootView: View {
     }
 
     private var connectionCard: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(spacing: 12) {
             Image(systemName: model.link.icon)
-                .foregroundStyle(.tint)
+                .font(.title3)
+                .foregroundStyle(model.link == .reachable ? Color.cyan : .secondary)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Apple Watch").font(.headline)
-                Text(model.link.title).font(.subheadline).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Apple Watch").font(.subheadline.weight(.semibold))
+                Text(model.link.title).font(.caption).foregroundStyle(.secondary)
             }
+            Spacer()
+            Circle()
+                .fill(model.link == .reachable ? Color.cyan : Color.secondary)
+                .frame(width: 7, height: 7)
+                .accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
         .accessibilityElement(children: .combine)
     }
 
@@ -164,10 +170,7 @@ struct PhoneRootView: View {
                             liveMetrics(snapshot, date: context.date)
                         }
                     } else {
-                        ContentUnavailableView(
-                            "Waiting for a workout", systemImage: "applewatch",
-                            description: Text("Start a workout on Apple Watch to follow your sets and rest times here.")
-                        )
+                        WorkoutReadyCard(connected: model.link == .reachable)
                     }
                     connectionCard
                     storageError
@@ -178,6 +181,7 @@ struct PhoneRootView: View {
             }
         }
         .navigationTitle("Live Workout")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func liveMetrics(_ snapshot: WorkoutSnapshot, date: Date) -> some View {
@@ -203,7 +207,7 @@ struct PhoneRootView: View {
                 WorkoutMetric(title: "Rest remaining", value: WorkoutDisplay.duration(ceil(remaining)), symbol: "hourglass")
             }
             RepRing(count: snapshot.reps, goal: snapshot.targetReps, lineWidth: 13)
-                .frame(maxWidth: 206)
+                .frame(maxWidth: 250)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
             ViewThatFits(in: .horizontal) {
@@ -216,7 +220,7 @@ struct PhoneRootView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22))
+        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 22))
     }
 
     private func liveStatus(_ snapshot: WorkoutSnapshot) -> String {
@@ -248,7 +252,7 @@ struct PhoneRootView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
     }
 
     private var history: some View {
@@ -380,5 +384,53 @@ private struct SetMotionInsightsView: View {
 
     private func seconds(_ value: Double) -> String {
         value.formatted(.number.precision(.fractionLength(1)))
+    }
+}
+
+private struct WorkoutReadyCard: View {
+    let connected: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            HStack {
+                Label("LIVE SESSION", systemImage: "waveform.path")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.cyan)
+                Spacer()
+                Text("01")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+            }
+            Image(systemName: "dumbbell.fill")
+                .font(.system(.largeTitle, design: .rounded))
+                .foregroundStyle(.cyan)
+                .padding(20)
+                .background(.cyan.opacity(0.1), in: RoundedRectangle(cornerRadius: 24))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(connected ? "Ready when you are." : "Your next set starts here.")
+                    .font(.largeTitle.bold())
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Choose an exercise on your Watch and start your workout. Your reps, sets and rest will appear here.")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Divider().overlay(.white.opacity(0.06))
+            HStack(spacing: 18) {
+                Label("Reps", systemImage: "arrow.trianglehead.2.clockwise")
+                Label("Sets", systemImage: "square.stack")
+                Label("Rest", systemImage: "timer")
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 28))
+        .overlay {
+            RoundedRectangle(cornerRadius: 28)
+                .strokeBorder(.white.opacity(0.08), lineWidth: 1)
+        }
     }
 }
