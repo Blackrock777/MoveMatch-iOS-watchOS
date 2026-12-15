@@ -1,0 +1,61 @@
+import Foundation
+
+public struct WorkoutBlock: Codable, Equatable, Sendable {
+    public static let setRange = 1...10
+    public static let repRange = 1...50
+    public static let restRange = 0...300
+
+    public var exercise: Exercise
+    public var sets: Int
+    public var reps: Int
+    public var restSeconds: Int
+
+    public init(exercise: Exercise = .bicepCurl, sets: Int = 1, reps: Int = 10, restSeconds: Int = 60) {
+        self.exercise = exercise
+        self.sets = sets
+        self.reps = reps
+        self.restSeconds = restSeconds
+    }
+
+    public var isValid: Bool {
+        Self.setRange.contains(sets) && Self.repRange.contains(reps) && Self.restRange.contains(restSeconds)
+    }
+}
+
+public enum SetPhase: String, Codable, Equatable, Sendable {
+    case preparing, lifting, resting, ready
+}
+
+public struct WorkoutSetProgress: Codable, Equatable, Sendable {
+    public let position: Int
+    public let totalSets: Int
+    public let phase: SetPhase
+    public let remainingRest: TimeInterval?
+    public let restEndsAt: Date?
+
+    public init(position: Int, totalSets: Int, phase: SetPhase,
+                remainingRest: TimeInterval? = nil, restEndsAt: Date? = nil) {
+        self.position = position
+        self.totalSets = totalSets
+        self.phase = phase
+        self.remainingRest = remainingRest
+        self.restEndsAt = restEndsAt
+    }
+}
+
+public struct RecordedWorkoutSet: Codable, Equatable, Identifiable, Sendable {
+    public let position: Int
+    public let exercise: Exercise
+    public let targetReps: Int
+    public let reps: Int
+
+    public var id: Int { position }
+    public var reachedGoal: Bool { reps >= targetReps }
+
+    public init(position: Int, exercise: Exercise, targetReps: Int, reps: Int) {
+        self.position = position
+        self.exercise = exercise
+        self.targetReps = targetReps
+        self.reps = reps
+    }
+}
