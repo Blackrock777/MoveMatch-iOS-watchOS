@@ -104,3 +104,14 @@ public struct WorkoutSnapshot: Codable, Equatable, Identifiable, Sendable {
         return id.uuidString > current.id.uuidString
     }
 }
+
+public extension WorkoutSummary {
+    /// A persisted completion dominates any in-flight snapshots for its workout ID.
+    var terminalSnapshot: WorkoutSnapshot {
+        .init(
+            id: id, exercise: exercise, startedAt: startedAt, sequence: .max,
+            updatedAt: endedAt, targetReps: targetReps, reps: reps, heartRate: nil,
+            elapsed: duration, state: completion == .interrupted ? .interrupted : .finished
+        )
+    }
+}
