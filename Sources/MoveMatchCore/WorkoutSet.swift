@@ -59,3 +59,12 @@ public struct RecordedWorkoutSet: Codable, Equatable, Identifiable, Sendable {
         self.reps = reps
     }
 }
+
+public extension WorkoutSetProgress {
+    /// Delayed snapshots and paused workouts keep showing the last Watch value.
+    func displayRest(at date: Date, ticking: Bool) -> TimeInterval? {
+        guard phase == .resting, let remainingRest else { return nil }
+        guard ticking, let restEndsAt else { return remainingRest }
+        return max(0, min(remainingRest, restEndsAt.timeIntervalSince(date)))
+    }
+}

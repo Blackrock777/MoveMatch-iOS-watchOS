@@ -1,9 +1,8 @@
-import Charts
 import MoveMatchCore
 import SwiftUI
 
 struct PhoneRootView: View {
-    private enum SectionTab { case dashboard, live, history }
+    private enum SectionTab { case dashboard, live, history, progress }
     let model: PhoneWorkoutModel
     @State private var tab = SectionTab.dashboard
     @State private var showPrivacy = false
@@ -19,6 +18,9 @@ struct PhoneRootView: View {
             NavigationStack { history }
                 .tabItem { Label("History", systemImage: "clock") }
                 .tag(SectionTab.history)
+            NavigationStack { PhoneProgressView(workouts: model.workouts) }
+                .tabItem { Label("Progress", systemImage: "chart.bar.xaxis") }
+                .tag(SectionTab.progress)
         }
         .tint(Color(red: 0.02, green: 0.48, blue: 0.61))
     }
@@ -33,7 +35,7 @@ struct PhoneRootView: View {
                         .foregroundStyle(.cyan)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Bicep Curl").font(.title.bold())
+                        Text("Strength workouts").font(.title.bold())
                         Text("Start a workout on Apple Watch to count reps and follow your progress here.")
                             .foregroundStyle(.white.opacity(0.82))
                     }
@@ -58,6 +60,7 @@ struct PhoneRootView: View {
                 )
 
                 connectionCard
+                activitySummary
                 storageError
                 VStack(alignment: .leading, spacing: 11) {
                     Text("Latest workout").font(.title3.bold()).accessibilityAddTraits(.isHeader)
@@ -89,6 +92,48 @@ struct PhoneRootView: View {
         .sheet(isPresented: $showPrivacy) { PrivacyView() }
     }
 
+    private var activitySummary: some View {
+        let calendar = Calendar.current
+        let now = Date.now
+        let start = calendar.startOfDay(for: now)
+        let today = WorkoutAnalytics.summarize(model.workouts, dates: start..<now)
+        let total = WorkoutAnalytics.summarize(model.workouts)
+        let week = WorkoutAnalytics.buckets(model.workouts, period: .daily, through: now)
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("Today").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            if today.sessions == 0 {
+                Text("No workouts recorded today.").foregroundStyle(.secondary)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 22) { activityMetrics(today: today, total: total) }
+                VStack(alignment: .leading, spacing: 12) { activityMetrics(today: today, total: total) }
+            }
+            if week.contains(where: { $0.activity.sessions > 0 }) {
+                Text("Last 7 days").font(.headline).accessibilityAddTraits(.isHeader)
+                ActivityChart(buckets: week, period: .daily, metric: .reps)
+                if let first = week.first?.start {
+                    ForEach(Exercise.allCases, id: \.self) { exercise in
+                        let activity = WorkoutAnalytics.summarize(model.workouts, exercise: exercise, dates: first..<now)
+                        if activity.sessions > 0 {
+                            LabeledContent(exercise.selectionTitle, value: "\(activity.reps) reps").font(.subheadline)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func activityMetrics(today: WorkoutActivity, total: WorkoutActivity) -> some View {
+        Group {
+            WorkoutMetric(title: "Sessions today", value: today.sessions.formatted(), symbol: "checkmark.circle")
+            WorkoutMetric(title: "Reps today", value: today.reps.formatted(), symbol: "dumbbell")
+            WorkoutMetric(title: "Total reps", value: total.reps.formatted(), symbol: "sum")
+        }
+    }
+
     private var connectionCard: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: model.link.icon)
@@ -113,12 +158,12 @@ struct PhoneRootView: View {
                         if snapshot.state.isTerminal {
                             finishedCard(snapshot)
                         } else {
-                            liveMetrics(snapshot, isFresh: model.isFresh(at: context.date))
+                            liveMetrics(snapshot, date: context.date)
                         }
                     } else {
                         ContentUnavailableView(
                             "Waiting for a workout", systemImage: "applewatch",
-                            description: Text("Start Bicep Curl on your Apple Watch. Keep MoveMatch open here to see updates when available.")
+                            description: Text("Start a workout on Apple Watch to follow your sets and rest times here.")
                         )
                     }
                     connectionCard
@@ -132,10 +177,17 @@ struct PhoneRootView: View {
         .navigationTitle("Live Workout")
     }
 
-    private func liveMetrics(_ snapshot: WorkoutSnapshot, isFresh: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text(snapshot.exercise.name).font(.title2.bold())
-            Label(isFresh ? snapshot.state.title : "Waiting for Watch updates",
+    private func liveMetrics(_ snapshot: WorkoutSnapshot, date: Date) -> some View {
+        let isFresh = model.isFresh(at: date)
+        return VStack(alignment: .leading, spacing: 18) {
+            if let routine = snapshot.routineName {
+                Text(routine).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Text(snapshot.exercise.selectionTitle).font(.title2.bold())
+            if let progress = snapshot.setProgress {
+                Text("Set \(progress.position) of \(progress.totalSets)").font(.headline)
+            }
+            Label(isFresh ? liveStatus(snapshot) : "Waiting for Watch updates",
                   systemImage: isFresh ? "waveform.path" : "clock")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(isFresh ? Color.accentColor : .secondary)
@@ -143,6 +195,9 @@ struct PhoneRootView: View {
                 Text("Last update received at \(received.formatted(date: .omitted, time: .standard))")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            }
+            if let remaining = snapshot.setProgress?.displayRest(at: date, ticking: isFresh && model.link == .reachable && snapshot.state == .running) {
+                WorkoutMetric(title: "Rest remaining", value: WorkoutDisplay.duration(ceil(remaining)), symbol: "hourglass")
             }
             RepRing(count: snapshot.reps, goal: snapshot.targetReps, lineWidth: 13)
                 .frame(maxWidth: 206)
@@ -159,6 +214,16 @@ struct PhoneRootView: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    private func liveStatus(_ snapshot: WorkoutSnapshot) -> String {
+        guard snapshot.state == .running else { return snapshot.state.title }
+        switch snapshot.setProgress?.phase {
+        case .resting: return "Resting"
+        case .ready: return "Ready for next set"
+        case .preparing: return "Calibrating"
+        default: return snapshot.state.title
+        }
     }
 
     private func workoutMetrics(_ snapshot: WorkoutSnapshot) -> some View {
@@ -196,11 +261,6 @@ struct PhoneRootView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             } else {
-                if model.workouts.count >= 3 {
-                    Section("Reps in recent workouts") {
-                        RepetitionChart(workouts: Array(model.workouts.prefix(7).reversed()))
-                    }
-                }
                 Section("Workouts") {
                     ForEach(model.workouts) { workout in
                         NavigationLink {
@@ -234,9 +294,14 @@ private struct WorkoutRow: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 5) {
-                Text(workout.exercise.name).font(.headline)
+                Text(workout.displayName).font(.headline).foregroundStyle(.primary)
+                if workout.routineName != nil || workout.exercises.count > 1 {
+                    Text(workout.exercises.map(\.selectionTitle).joined(separator: " · "))
+                } else if workout.exercise.isExperimental {
+                    Text("Experimental")
+                }
                 Text(workout.startedAt.formatted(date: .abbreviated, time: .shortened))
-                Text("\(workout.reps) reps · \(WorkoutDisplay.duration(workout.duration))")
+                Text("\(workout.recordedSets.count) sets · \(workout.reps) reps · \(WorkoutDisplay.duration(workout.duration))")
                 if let heartRate = workout.averageHeartRate {
                     Text("Avg. \(WorkoutDisplay.heartRate(heartRate))")
                 }
@@ -266,29 +331,22 @@ private struct WorkoutDetails: View {
             }
             Section("Metrics") {
                 LabeledContent("Repetitions", value: "\(workout.reps) of \(workout.targetReps)")
+                LabeledContent("Sets started", value: "\(workout.recordedSets.count) of \(workout.plannedSetCount ?? workout.recordedSets.count)")
                 LabeledContent("Duration", value: WorkoutDisplay.duration(workout.duration))
                 LabeledContent("Avg. heart rate", value: WorkoutDisplay.heartRate(workout.averageHeartRate))
                 LabeledContent("Active energy", value: WorkoutDisplay.energy(workout.activeEnergy))
             }
+            Section("Set breakdown") {
+                ForEach(workout.recordedSets) { set in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Set \(set.position) · \(set.exercise.selectionTitle)").font(.headline)
+                        Text("\(set.reps) of \(set.targetReps) reps").foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
         }
-        .navigationTitle(workout.exercise.name)
+        .navigationTitle(workout.displayName)
         .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-private struct RepetitionChart: View {
-    let workouts: [WorkoutSummary]
-
-    var body: some View {
-        Chart(Array(workouts.enumerated()), id: \.element.id) { index, workout in
-            BarMark(x: .value("Workout", index + 1), y: .value("Repetitions", workout.reps))
-                .foregroundStyle(Color.accentColor.gradient)
-                .cornerRadius(4)
-                .accessibilityLabel(workout.startedAt.formatted(date: .abbreviated, time: .shortened))
-                .accessibilityValue("\(workout.reps) repetitions")
-        }
-        .chartXAxis(.hidden)
-        .frame(height: 130)
-        .accessibilityLabel("Repetition history, oldest to newest")
     }
 }
