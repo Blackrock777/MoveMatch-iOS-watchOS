@@ -43,3 +43,73 @@ final class WorkoutSetTests: XCTestCase {
                        summary.terminalSnapshot)
     }
 }
+
+extension WorkoutSetTests {
+    func testGoalStartsRestAndExpiryOnlyMakesTheNextSetReadyOnce() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 100)
+        var run = WorkoutRun(startedAt: start, uptime: 10, blocks: [.init(sets: 2, reps: 2, restSeconds: 30)])
+        XCTAssertFalse(run.recordRep(at: 11))
+        XCTAssertTrue(run.recordRep(at: 12))
+        XCTAssertEqual(run.phase, .resting)
+        XCTAssertFalse(run.recordRep(at: 13))
+        XCTAssertEqual(run.reps, 2)
+        XCTAssertEqual(run.remainingRest(at: 13), 29)
+        XCTAssertFalse(run.tick(at: 41))
+        XCTAssertTrue(run.tick(at: 42))
+        XCTAssertFalse(run.tick(at: 43))
+        XCTAssertEqual(run.phase, .ready)
+        XCTAssertEqual(run.setPosition, 1)
+        run.beginNextSet()
+        XCTAssertEqual(run.setPosition, 2)
+        XCTAssertEqual(run.reps, 0)
+        XCTAssertEqual(run.phase, .lifting)
+        XCTAssertFalse(run.recordRep(at: 45))
+        XCTAssertTrue(run.recordRep(at: 46))
+        XCTAssertFalse(run.recordRep(at: 47))
+        XCTAssertEqual(run.phase, .lifting)
+        run.finish(at: start.addingTimeInterval(38), uptime: 48)
+        let result = try XCTUnwrap(run.complete(averageHeartRate: nil, activeEnergy: nil))
+        XCTAssertEqual(result.recordedSets.map(\.reps), [2, 3])
+        XCTAssertEqual(result.reps, 5)
+        XCTAssertEqual(result.targetReps, 4)
+        XCTAssertEqual(result.completion, .goalReached)
+    }
+
+    func testPauseFreezesCountdownAndExtendUpdatesSnapshotDeadline() {
+        let start = Date(timeIntervalSinceReferenceDate: 100)
+        var run = WorkoutRun(startedAt: start, uptime: 0, blocks: [.init(sets: 2, reps: 1, restSeconds: 20)])
+        XCTAssertTrue(run.recordRep(at: 3))
+        run.extendRest(at: 8)
+        XCTAssertEqual(run.remainingRest(at: 8), 30)
+        run.pause(at: 10)
+        XCTAssertFalse(run.tick(at: 700))
+        XCTAssertEqual(run.remainingRest(at: 700), 28)
+        XCTAssertEqual(run.elapsed(at: 700), 10)
+        XCTAssertNil(run.snapshot(at: start, uptime: 700, heartRate: nil).setProgress?.restEndsAt)
+        run.resume(at: 701)
+        XCTAssertEqual(run.snapshot(at: start, uptime: 702, heartRate: nil).setProgress?.restEndsAt,
+                       start.addingTimeInterval(27))
+        run.skipRest()
+        XCTAssertNil(run.remainingRest(at: 703))
+        XCTAssertEqual(run.phase, .ready)
+    }
+
+    func testCorrectionCanReopenTheSetWithoutRepeatingGoalHaptic() {
+        var run = WorkoutRun(startedAt: .now, uptime: 0, blocks: [.init(sets: 3, reps: 1, restSeconds: 0)])
+        XCTAssertFalse(run.adjustReps(by: -1, at: 1))
+        XCTAssertEqual(run.reps, 0)
+        XCTAssertTrue(run.adjustReps(by: 1, at: 2))
+        XCTAssertEqual(run.phase, .ready)
+        XCTAssertFalse(run.adjustReps(by: -1, at: 3))
+        XCTAssertEqual(run.phase, .lifting)
+        XCTAssertFalse(run.recordRep(at: 4))
+        XCTAssertEqual(run.phase, .ready)
+        run.beginNextSet()
+        XCTAssertTrue(run.recordRep(at: 5))
+        run.finish(at: .now, uptime: 6)
+        let summary = run.complete(averageHeartRate: nil, activeEnergy: nil)
+        XCTAssertEqual(summary?.completion, .belowGoal)
+        XCTAssertEqual(summary?.recordedSets.map(\.reps), [1, 1])
+        XCTAssertEqual(summary?.plannedSetCount, 3)
+    }
+}

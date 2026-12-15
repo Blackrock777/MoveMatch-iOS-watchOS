@@ -73,14 +73,15 @@ struct WatchWorkoutView: View {
                 .font(.headline)
                 .foregroundStyle(.cyan)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Rep goal")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Stepper(value: $model.goal, in: 1...50) {
-                    Text("\(model.goal) reps").monospacedDigit()
+                Stepper("\(model.manualBlock.sets) sets", value: $model.manualBlock.sets, in: WorkoutBlock.setRange)
+                    .accessibilityLabel("Number of sets")
+                Stepper("\(model.manualBlock.reps) reps", value: $model.manualBlock.reps, in: WorkoutBlock.repRange)
+                    .accessibilityLabel("Repetitions per set")
+                if model.manualBlock.sets > 1 {
+                    Stepper("Rest \(WorkoutDisplay.duration(Double(model.manualBlock.restSeconds)))",
+                            value: $model.manualBlock.restSeconds, in: WorkoutBlock.restRange, step: 5)
+                        .accessibilityLabel("Rest duration")
                 }
-                .accessibilityLabel("Repetition goal")
-                .accessibilityValue("\(model.goal) repetitions")
             }
             Button("Start Workout", systemImage: "play.fill") { model.prepare() }
                 .buttonStyle(.borderedProminent)
@@ -123,9 +124,19 @@ struct WatchWorkoutView: View {
             Label(model.status?.title ?? "Starting", systemImage: "dumbbell.fill")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.cyan)
-            RepRing(count: model.reps, goal: model.activeGoal, lineWidth: 7)
-                .frame(maxWidth: typeSize.isAccessibilitySize ? 175 : 118)
-                .frame(maxWidth: .infinity)
+            if model.status != .finishing, model.setPhase == .resting || model.setPhase == .ready {
+                restPanel
+            } else {
+                RepRing(count: model.reps, goal: model.activeGoal, lineWidth: 7)
+                    .frame(maxWidth: typeSize.isAccessibilitySize ? 175 : 106)
+                    .frame(maxWidth: .infinity)
+                if model.setCount > 1 {
+                    Text("Set \(model.setPosition) of \(model.setCount)").font(.caption)
+                }
+                if model.reps >= model.activeGoal, model.status == .running {
+                    Label("Goal reached", systemImage: "checkmark.circle").font(.caption)
+                }
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 12) { liveMetrics }
                 VStack(alignment: .leading, spacing: 8) { liveMetrics }
@@ -140,6 +151,36 @@ struct WatchWorkoutView: View {
                     Button("Pause", systemImage: "pause.fill") { model.pause() }
                 }
                 Button("Finish", systemImage: "stop.fill") { confirmFinish = true }
+                if model.status == .running {
+                    HStack {
+                        Button("Subtract one rep", systemImage: "minus.circle") { model.correctReps(by: -1) }
+                            .disabled(model.reps == 0)
+                        Button("Add one rep", systemImage: "plus.circle") { model.correctReps(by: 1) }
+                    }
+                    .labelStyle(.iconOnly)
+                    .font(.headline)
+                }
+            }
+        }
+    }
+
+    private var restPanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Set \(model.setPosition) complete · \(model.reps) reps")
+                .font(.footnote.weight(.semibold))
+            if model.setPhase == .resting {
+                Text(WorkoutDisplay.duration(ceil(model.restRemaining)))
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .monospacedDigit()
+                    .accessibilityLabel("Rest remaining")
+                    .accessibilityValue("\(Int(ceil(model.restRemaining))) seconds")
+                if model.status == .running {
+                    Button("Skip Rest", systemImage: "forward.end") { model.skipRest() }
+                    Button("Add 15 Seconds", systemImage: "plus") { model.extendRest() }
+                }
+            } else if model.status == .running {
+                Button("Begin Set \(model.setPosition + 1)", systemImage: "play.fill") { model.beginNextSet() }
+                    .buttonStyle(.borderedProminent)
             }
         }
     }
@@ -159,6 +200,11 @@ struct WatchWorkoutView: View {
                 .font(.headline)
                 .foregroundStyle(.cyan)
             WorkoutMetric(title: "Repetitions", value: "\(result.reps) of \(result.targetReps)", symbol: "dumbbell")
+            if let planned = result.plannedSetCount, planned > 1 {
+                Text("\(result.recordedSets.filter(\.reachedGoal).count) of \(planned) set goals")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             WorkoutMetric(title: "Duration", value: WorkoutDisplay.duration(result.duration), symbol: "timer")
             WorkoutMetric(title: "Avg. heart rate", value: WorkoutDisplay.heartRate(result.averageHeartRate), symbol: "heart.fill", sensitive: true)
             WorkoutMetric(title: "Active energy", value: WorkoutDisplay.energy(result.activeEnergy), symbol: "flame", sensitive: true)

@@ -33,7 +33,7 @@ final class WatchWorkoutModel {
         var action: String { self == .ready ? "Begin" : "Capture Position" }
     }
 
-    var goal = 10
+    var manualBlock = WorkoutBlock()
     var sampleRate = 40.0
     var tuning = CurlTuning() {
         didSet { if let calibration { detector = CurlDetector(calibration: calibration, tuning: tuning) } }
@@ -46,6 +46,7 @@ final class WatchWorkoutModel {
     private(set) var busy = false
     private(set) var simulated = false
     private(set) var elapsed: TimeInterval = 0
+    private(set) var restRemaining: TimeInterval = 0
     private(set) var heartRate: Double?
     private(set) var connection = WatchLink.connecting
     private(set) var summary: WorkoutSummary?
@@ -94,7 +95,11 @@ final class WatchWorkoutModel {
     }
 
     var reps: Int { run?.reps ?? 0 }
-    var activeGoal: Int { run?.targetReps ?? goal }
+    var activeGoal: Int { run?.targetReps ?? manualBlock.reps }
+    var setPosition: Int { run?.setPosition ?? 1 }
+    var setCount: Int { run?.setCount ?? manualBlock.sets }
+    var setPhase: SetPhase? { run?.phase }
+    var nextExercise: Exercise? { run?.nextExercise }
     var status: WorkoutStatus? { run?.status }
 
     var summarySyncStatus: String {
@@ -191,7 +196,7 @@ final class WatchWorkoutModel {
                     workoutNotice = "Apple Health couldn’t start. Keep MoveMatch open for motion tracking."
                 }
             }
-            run = WorkoutRun(startedAt: date, uptime: start, targetReps: goal)
+            run = WorkoutRun(startedAt: date, uptime: start, blocks: [manualBlock])
             screen = .live
             busy = false
             startTicker()
@@ -208,7 +213,7 @@ final class WatchWorkoutModel {
         simulated = true
         useHealth = false
         calibration = CurlCalibration(bottom: .init(1, 0, 0), top: .init(cos(.pi * 0.6), sin(.pi * 0.6), 0))
-        run = WorkoutRun(startedAt: .now, uptime: uptime, targetReps: goal)
+        run = WorkoutRun(startedAt: .now, uptime: uptime, blocks: [manualBlock])
         screen = .live
         startTicker()
         beginTracking()
@@ -229,6 +234,32 @@ final class WatchWorkoutModel {
             run?.resume(at: uptime)
             beginTracking()
         }
+    }
+
+    func correctReps(by change: Int) {
+        let previous = setPhase
+        let reachedGoal = run?.adjustReps(by: change, at: uptime) == true
+        if status == .running, previous != .lifting, setPhase == .lifting {
+            beginTracking()
+        }
+        didChangeReps(reachedGoal: reachedGoal, previous: previous)
+    }
+
+    func skipRest() {
+        run?.skipRest()
+        updateTimers()
+        publish(force: true)
+    }
+
+    func extendRest() {
+        run?.extendRest(at: uptime)
+        updateTimers()
+        publish(force: true)
+    }
+
+    func beginNextSet() {
+        run?.beginNextSet()
+        if setPhase == .lifting { beginTracking() }
     }
 
     func finish() {
@@ -316,6 +347,7 @@ final class WatchWorkoutModel {
     private func resetMetrics() {
         ticker?.cancel()
         elapsed = 0
+        restRemaining = 0
         heartRate = nil
         receivedHeartRate = .init()
         summary = nil
@@ -341,8 +373,9 @@ final class WatchWorkoutModel {
                 if abs(progress - poseProgress) > 0.04 || progress == 0 { poseProgress = progress }
             case .captured(let pose): acceptPose(pose)
             }
-        } else if status == .running, detector?.ingest(sample) == true {
-            if run?.recordRep() == true, !simulated { WKInterfaceDevice.current().play(.success) }
+        } else if status == .running, setPhase == .lifting, detector?.ingest(sample) == true {
+            let reachedGoal = run?.recordRep(at: uptime) == true
+            didChangeReps(reachedGoal: reachedGoal, previous: .lifting)
         }
 
         #if DEBUG
@@ -355,6 +388,16 @@ final class WatchWorkoutModel {
         #endif
     }
 
+    private func didChangeReps(reachedGoal: Bool, previous: SetPhase?) {
+        if reachedGoal, !simulated { WKInterfaceDevice.current().play(.success) }
+        if previous == .lifting, setPhase != .lifting {
+            motion.stop()
+            detector = nil
+        }
+        updateTimers()
+        if previous != setPhase || reachedGoal { publish(force: true) }
+    }
+
     private func motionFailed(_ error: Error) {
         stopCapture()
         if status == .running { pause() }
@@ -362,9 +405,12 @@ final class WatchWorkoutModel {
     }
 
     private func beginTracking() {
-        if let calibration { detector = CurlDetector(calibration: calibration, tuning: tuning) }
-        do { try startMotion() }
-        catch { motionFailed(error) }
+        if setPhase == .lifting, let calibration {
+            detector = CurlDetector(calibration: calibration, tuning: tuning)
+            do { try startMotion() }
+            catch { motionFailed(error) }
+        }
+        updateTimers()
         publish(force: true)
     }
 
@@ -372,7 +418,7 @@ final class WatchWorkoutModel {
         run?.pause(at: uptime)
         motion.stop()
         detector = nil
-        elapsed = run?.elapsed(at: uptime) ?? elapsed
+        updateTimers()
         publish(force: true)
     }
 
@@ -402,7 +448,7 @@ final class WatchWorkoutModel {
         guard status == .running || status == .paused else { return false }
         run?.finish(at: .now, uptime: uptime, interrupted: interrupted)
         motion.stop()
-        elapsed = run?.elapsed(at: uptime) ?? elapsed
+        updateTimers()
         publish(force: true)
         return true
     }
@@ -424,11 +470,19 @@ final class WatchWorkoutModel {
         ticker = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                guard let self, let run else { return }
-                elapsed = run.elapsed(at: uptime)
-                publish()
+                guard let self, run != nil else { return }
+                let restEnded = run?.tick(at: uptime) == true
+                if restEnded, !simulated { WKInterfaceDevice.current().play(.notification) }
+                updateTimers()
+                publish(force: restEnded)
             }
         }
+    }
+
+    private func updateTimers() {
+        let now = uptime
+        elapsed = run?.elapsed(at: now) ?? elapsed
+        restRemaining = run?.remainingRest(at: now) ?? 0
     }
 
     private func publish(force: Bool = false) {

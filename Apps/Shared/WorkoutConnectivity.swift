@@ -81,7 +81,15 @@ final class WorkoutConnectivity: NSObject {
         let now = ProcessInfo.processInfo.systemUptime
         let changed = lastContext?.id != snapshot.id || lastContext?.state != snapshot.state
             || lastContext?.reps != snapshot.reps
-        if changed || (!snapshot.state.isTerminal && now - lastContextTime >= 5) {
+            || lastContext?.setProgress?.position != snapshot.setProgress?.position
+            || lastContext?.setProgress?.phase != snapshot.setProgress?.phase
+        let restDeadlineChanged: Bool
+        if let old = lastContext?.setProgress?.restEndsAt, let new = snapshot.setProgress?.restEndsAt {
+            restDeadlineChanged = abs(new.timeIntervalSince(old)) > 1
+        } else {
+            restDeadlineChanged = false
+        }
+        if changed || restDeadlineChanged || (!snapshot.state.isTerminal && now - lastContextTime >= 5) {
             do {
                 try session.updateApplicationContext(payload)
                 lastContext = snapshot

@@ -1,44 +1,130 @@
 import Foundation
 
-/// The watch owns this state. Uptime keeps elapsed time independent of wall-clock changes.
+/// The Watch owns the workout. Uptime drives both timers independently of wall-clock changes.
 public struct WorkoutRun: Sendable {
     public let id: UUID
     public let startedAt: Date
-    public let targetReps: Int
+    public let routineName: String?
+    private let plan: [WorkoutBlock]
+
     public private(set) var reps = 0
     public private(set) var status = WorkoutStatus.running
+    public private(set) var phase = SetPhase.lifting
     public private(set) var endedAt: Date?
+    private var setIndex = 0
+    private var pastSets: [RecordedWorkoutSet] = []
+    private var celebratedGoal = false
+    private var restDeadline: TimeInterval?
+    private var pausedRest: TimeInterval?
     private var runningSince: TimeInterval?
     private var accumulated: TimeInterval = 0
     private var sequence: UInt64 = 0
     private var wasInterrupted = false
 
+    public var exercise: Exercise { plan[setIndex].exercise }
+    public var targetReps: Int { plan[setIndex].reps }
+    public var setPosition: Int { setIndex + 1 }
+    public var setCount: Int { plan.count }
+    public var isFinalSet: Bool { setPosition == setCount }
+    public var nextExercise: Exercise? { isFinalSet ? nil : plan[setIndex + 1].exercise }
+
     public init(id: UUID = UUID(), startedAt: Date, uptime: TimeInterval, targetReps: Int) {
+        self.init(id: id, startedAt: startedAt, uptime: uptime,
+                  blocks: [.init(reps: min(50, max(1, targetReps)))])
+    }
+
+    public init(id: UUID = UUID(), startedAt: Date, uptime: TimeInterval,
+                blocks: [WorkoutBlock], routineName: String? = nil) {
         self.id = id
         self.startedAt = startedAt
-        self.targetReps = max(1, targetReps)
         self.runningSince = uptime
+        self.routineName = routineName
+        let valid = blocks.filter(\.isValid)
+        self.plan = valid.isEmpty ? [.init()] : valid.flatMap { Array(repeating: $0, count: $0.sets) }
     }
 
     public func elapsed(at uptime: TimeInterval) -> TimeInterval {
         accumulated + (runningSince.map { max(0, uptime - $0) } ?? 0)
     }
 
-    /// True exactly once, when an accepted repetition first meets the goal.
-    public mutating func recordRep() -> Bool {
-        guard status == .running else { return false }
-        reps += 1
-        return reps == targetReps
+    public func remainingRest(at uptime: TimeInterval) -> TimeInterval? {
+        guard phase == .resting else { return nil }
+        return restDeadline.map { max(0, $0 - uptime) } ?? pausedRest
+    }
+
+    /// True only on the first goal crossing in each set, for haptic feedback.
+    public mutating func recordRep(at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        guard status == .running, phase == .lifting else { return false }
+        return adjustReps(by: 1, at: uptime)
+    }
+
+    @discardableResult
+    public mutating func adjustReps(by change: Int, at uptime: TimeInterval) -> Bool {
+        guard status == .running, phase != .preparing, change == 1 || change == -1 else { return false }
+        reps = max(0, reps + change)
+        if reps < targetReps {
+            if phase == .resting || phase == .ready {
+                clearRest()
+                phase = .lifting
+            }
+            return false
+        }
+
+        if phase == .lifting, !isFinalSet {
+            let duration = plan[setIndex].restSeconds
+            phase = duration == 0 ? .ready : .resting
+            if duration > 0 { restDeadline = uptime + Double(duration) }
+        }
+        let shouldCelebrate = !celebratedGoal
+        celebratedGoal = true
+        return shouldCelebrate
+    }
+
+    /// Returns true once when a natural countdown expiry makes the next set ready.
+    public mutating func tick(at uptime: TimeInterval) -> Bool {
+        guard status == .running, phase == .resting,
+              let restDeadline, restDeadline <= uptime else { return false }
+        skipRest()
+        return true
+    }
+
+    public mutating func skipRest() {
+        guard status == .running, phase == .resting else { return }
+        clearRest()
+        phase = .ready
+    }
+
+    public mutating func extendRest(at uptime: TimeInterval) {
+        guard status == .running, phase == .resting, let restDeadline else { return }
+        self.restDeadline = min(uptime + 300, max(uptime, restDeadline) + 15)
+    }
+
+    public mutating func beginNextSet() {
+        guard status == .running, phase == .ready, let nextExercise else { return }
+        pastSets.append(currentSet)
+        phase = exercise == nextExercise ? .lifting : .preparing
+        setIndex += 1
+        reps = 0
+        celebratedGoal = false
+    }
+
+    public mutating func finishCalibration() {
+        guard status == .running, phase == .preparing else { return }
+        phase = .lifting
     }
 
     public mutating func pause(at uptime: TimeInterval) {
         guard status == .running else { return }
+        pausedRest = remainingRest(at: uptime)
+        restDeadline = nil
         freezeClock(at: uptime)
         status = .paused
     }
 
     public mutating func resume(at uptime: TimeInterval) {
         guard status == .paused else { return }
+        if let pausedRest { restDeadline = uptime + pausedRest }
+        pausedRest = nil
         runningSince = uptime
         status = .running
     }
@@ -46,6 +132,7 @@ public struct WorkoutRun: Sendable {
     public mutating func finish(at date: Date, uptime: TimeInterval, interrupted: Bool = false) {
         guard status == .running || status == .paused else { return }
         freezeClock(at: uptime)
+        clearRest()
         status = .finishing
         endedAt = max(startedAt, date)
         wasInterrupted = interrupted
@@ -54,20 +141,37 @@ public struct WorkoutRun: Sendable {
     public mutating func complete(averageHeartRate: Double?, activeEnergy: Double?) -> WorkoutSummary? {
         guard status == .finishing, let endedAt else { return nil }
         status = wasInterrupted ? .interrupted : .finished
-        let completion: WorkoutCompletion = wasInterrupted ? .interrupted : (reps >= targetReps ? .goalReached : .belowGoal)
+        let performed = phase == .preparing ? pastSets : pastSets + [currentSet]
+        let reachedGoal = performed.count == setCount && performed.allSatisfy(\.reachedGoal)
+        let completion: WorkoutCompletion = wasInterrupted ? .interrupted : (reachedGoal ? .goalReached : .belowGoal)
         return .init(
-            id: id, startedAt: startedAt, endedAt: endedAt, duration: accumulated,
-            targetReps: targetReps, reps: reps, averageHeartRate: averageHeartRate,
-            activeEnergy: activeEnergy, completion: completion
+            id: id, exercise: plan[0].exercise, startedAt: startedAt, endedAt: endedAt, duration: accumulated,
+            targetReps: plan.reduce(0) { $0 + $1.reps }, reps: performed.reduce(0) { $0 + $1.reps },
+            averageHeartRate: averageHeartRate, activeEnergy: activeEnergy, completion: completion,
+            sets: performed, plannedSetCount: setCount, routineName: routineName
         )
     }
 
     public mutating func snapshot(at date: Date, uptime: TimeInterval, heartRate: Double?) -> WorkoutSnapshot {
         sequence += 1
+        let rest = remainingRest(at: uptime)
+        let deadline = restDeadline == nil ? nil : rest.map { date.addingTimeInterval($0) }
         return .init(
-            id: id, startedAt: startedAt, sequence: sequence, updatedAt: date,
-            targetReps: targetReps, reps: reps, heartRate: heartRate, elapsed: elapsed(at: uptime), state: status
+            id: id, exercise: exercise, startedAt: startedAt, sequence: sequence, updatedAt: date,
+            targetReps: targetReps, reps: reps, heartRate: heartRate, elapsed: elapsed(at: uptime), state: status,
+            setProgress: .init(position: setPosition, totalSets: setCount, phase: phase,
+                               remainingRest: rest, restEndsAt: deadline),
+            routineName: routineName
         )
+    }
+
+    private var currentSet: RecordedWorkoutSet {
+        .init(position: setPosition, exercise: exercise, targetReps: targetReps, reps: reps)
+    }
+
+    private mutating func clearRest() {
+        restDeadline = nil
+        pausedRest = nil
     }
 
     private mutating func freezeClock(at uptime: TimeInterval) {
