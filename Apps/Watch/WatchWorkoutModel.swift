@@ -13,24 +13,17 @@ final class WatchWorkoutModel {
 
         func title(for exercise: Exercise) -> String {
             switch self {
-            case .bottom: "Arm down"
-            case .raised: exercise == .bicepCurl ? "Curl up" : "Raise to the side"
+            case .bottom: exercise.guide.startPose
+            case .raised: exercise.guide.endPose
             case .ready: "Ready"
             }
         }
 
         func instruction(for exercise: Exercise) -> String {
-            switch (self, exercise) {
-            case (.bottom, .bicepCurl):
-                "Keep your elbow at your side, arm down and palm facing forward. Tap Capture, then hold still."
-            case (.raised, .bicepCurl):
-                "Curl your watch hand toward your shoulder. Keep your elbow by your side and wrist straight. Tap Capture and hold."
-            case (.bottom, .lateralRaise):
-                "Stand with your watch arm at your side and palm facing your thigh. Tap Capture and hold still."
-            case (.raised, .lateralRaise):
-                "Raise your watch arm out to the side toward shoulder height. Keep a slight elbow bend and a steady wrist. Tap Capture and hold."
-            case (.ready, _):
-                "Lower your arm to the starting position. Tap Begin when you’re ready."
+            switch self {
+            case .bottom: exercise.guide.setup + " Tap Capture, then hold still."
+            case .raised: exercise.guide.movement + " Tap Capture, then hold still."
+            case .ready: "Return to the starting position. Tap Begin when you’re ready."
             }
         }
 
@@ -149,8 +142,12 @@ final class WatchWorkoutModel {
                 useHealth = false
                 workoutNotice = "Apple Health couldn’t open. Motion tracking is available while MoveMatch is open."
             }
-            showCalibration()
             busy = false
+            if preparedBlocks.first?.exercise.usesMotion == false {
+                startWorkout()
+            } else {
+                showCalibration()
+            }
         }
     }
 
@@ -212,9 +209,7 @@ final class WatchWorkoutModel {
             calibrationStep = .raised
         case .raised:
             guard let bottom, let calibration = MovementCalibration(exercise: exercise, bottom: bottom, top: pose) else {
-                workoutNotice = exercise == .bicepCurl
-                    ? "Move through a larger curl arc and capture the raised position again."
-                    : "Capture a clear sideways raise with a steady wrist. Try the raised pose again."
+                workoutNotice = "The two positions are too close or too far apart. Hold a steady wrist and try the end pose again."
                 return
             }
             self.calibration = calibration
@@ -225,7 +220,7 @@ final class WatchWorkoutModel {
     }
 
     private func startWorkout() {
-        guard !busy, calibration != nil else { return }
+        guard !busy, calibration != nil || preparedBlocks.first?.exercise.usesMotion == false else { return }
         busy = true
         resetMetrics()
         let date = Date()
@@ -468,10 +463,11 @@ final class WatchWorkoutModel {
     }
 
     private func beginTracking() {
-        if setPhase == .lifting, let calibration {
-            detector = calibration.detector(curlTuning: tuning)
+        if setPhase == .lifting, exercise.usesMotion, let calibration {
+            let movement = calibration.detector(curlTuning: tuning)
+            detector = movement
             if includeMotionInsights, analyzer == nil {
-                analyzer = MovementAnalyzer(topThreshold: exercise == .bicepCurl ? tuning.topThreshold : 0.80)
+                analyzer = MovementAnalyzer(topThreshold: movement.topThreshold)
             }
             do { try startMotion() }
             catch { motionFailed(error) }

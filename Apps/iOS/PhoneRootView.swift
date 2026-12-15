@@ -33,35 +33,31 @@ struct PhoneRootView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 16) {
-                    Image(systemName: "dumbbell.fill")
-                        .imageScale(.large)
-                        .font(.title2)
-                        .foregroundStyle(.cyan)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Make every rep count.").font(.largeTitle.bold())
-                        Text("Train on your Watch. See your progress here.")
-                            .foregroundStyle(.white.opacity(0.82))
+                    Text("Strength training")
+                        .font(.system(.largeTitle, design: .default, weight: .heavy))
+                        .accessibilityAddTraits(.isHeader)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { dashboardActions }
+                        VStack(alignment: .leading, spacing: 10) { dashboardActions }
                     }
-                    Button {
-                        tab = .live
-                    } label: {
-                        Label("View Live Workout", systemImage: "waveform.path")
-                            .fontWeight(.semibold)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.cyan)
-                    .foregroundStyle(Color(red: 0.03, green: 0.15, blue: 0.22))
                 }
                 .padding(22)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .foregroundStyle(.white)
-                .background(
-                    LinearGradient(colors: [.init(red: 0.06, green: 0.14, blue: 0.17),
-                                            .init(red: 0.025, green: 0.07, blue: 0.09)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 24)
-                )
+                .background(alignment: .trailing) {
+                    Image(systemName: "dumbbell.fill")
+                        .font(.system(size: 120, weight: .light))
+                        .foregroundStyle(.cyan.opacity(0.07))
+                        .rotationEffect(.degrees(-27))
+                        .offset(x: 28, y: -16)
+                        .accessibilityHidden(true)
+                }
+                .background(Color(red: 0.062, green: 0.091, blue: 0.108))
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 18)
+                        .strokeBorder(.white.opacity(0.08), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
 
                 connectionCard
                 activitySummary
@@ -94,6 +90,25 @@ struct PhoneRootView: View {
                 .labelStyle(.iconOnly)
         }
         .sheet(isPresented: $showPrivacy) { PrivacyView() }
+    }
+
+    private var dashboardActions: some View {
+        Group {
+            Button {
+                tab = .live
+            } label: {
+                Label("Live Workout", systemImage: "waveform.path")
+                    .foregroundStyle(.black)
+            }
+            .buttonStyle(.borderedProminent)
+            NavigationLink {
+                PhoneExerciseLibrary()
+            } label: {
+                Label("Exercise Guide", systemImage: "book")
+            }
+            .buttonStyle(.bordered)
+        }
+        .fontWeight(.semibold)
     }
 
     private var activitySummary: some View {
@@ -350,6 +365,9 @@ private struct WorkoutDetails: View {
                         Text("\(set.reps) of \(WorkoutDisplay.repetitions(set.targetReps))").foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
+                    if let sensorReps = set.sensorReps {
+                        RepCountCheck(sensorReps: sensorReps)
+                    }
                     if let analysis = set.movementAnalysis {
                         SetMotionInsightsView(analysis: analysis)
                     }
@@ -432,5 +450,29 @@ private struct WorkoutReadyCard: View {
             RoundedRectangle(cornerRadius: 28)
                 .strokeBorder(.white.opacity(0.08), lineWidth: 1)
         }
+    }
+}
+
+private struct RepCountCheck: View {
+    let sensorReps: Int
+    @State private var reference = ""
+
+    var body: some View {
+        DisclosureGroup("Compare Rep Count") {
+            LabeledContent("Watch detected", value: sensorReps.formatted())
+            TextField("Repetitions you counted", text: $reference)
+                .keyboardType(.numberPad)
+            if let manual = Int(reference.trimmingCharacters(in: .whitespacesAndNewlines)), manual >= 0 {
+                let difference = sensorReps - manual
+                Text(result(for: difference)).font(.subheadline.weight(.semibold))
+            }
+            Text("Enter a hand tally for this set. Watch detections are counted before any corrections.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private func result(for difference: Int) -> String {
+        if difference == 0 { return "Counts match" }
+        return "Watch counted \(WorkoutDisplay.repetitions(abs(difference))) \(difference > 0 ? "more" : "fewer")"
     }
 }

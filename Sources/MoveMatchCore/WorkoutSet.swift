@@ -48,18 +48,20 @@ public struct RecordedWorkoutSet: Codable, Equatable, Identifiable, Sendable {
     public let exercise: Exercise
     public let targetReps: Int
     public let reps: Int
+    public let sensorReps: Int?
     public let movementAnalysis: MovementAnalysisSummary?
 
     public var id: Int { position }
     public var reachedGoal: Bool { reps >= targetReps }
 
     public init(position: Int, exercise: Exercise, targetReps: Int, reps: Int,
-                movementAnalysis: MovementAnalysisSummary? = nil) {
+                movementAnalysis: MovementAnalysisSummary? = nil, sensorReps: Int? = nil) {
         self.position = position
         self.exercise = exercise
         self.targetReps = targetReps
         self.reps = reps
         self.movementAnalysis = movementAnalysis
+        self.sensorReps = sensorReps
     }
 }
 

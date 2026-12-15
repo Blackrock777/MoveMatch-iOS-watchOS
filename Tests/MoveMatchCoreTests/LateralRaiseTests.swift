@@ -37,9 +37,9 @@ final class LateralRaiseTests: XCTestCase {
 
     func testCalibrationExpectsASidewaysRaiseArc() {
         let bottom = Vector3(1, 0, 0)
-        XCTAssertNil(LateralRaiseCalibration(bottom: bottom, raised: .init(0.94, 0.34, 0)))
-        XCTAssertNil(LateralRaiseCalibration(bottom: bottom, raised: .init(-0.9, 0.44, 0)))
-        XCTAssertNotNil(LateralRaiseCalibration(bottom: bottom, raised: .init(0, -1, 0)))
+        XCTAssertNil(ArmArcCalibration(bottom: bottom, raised: .init(0.94, 0.34, 0)))
+        XCTAssertNil(ArmArcCalibration(bottom: bottom, raised: .init(-0.9, 0.44, 0)))
+        XCTAssertNotNil(ArmArcCalibration(bottom: bottom, raised: .init(0, -1, 0)))
         XCTAssertNotNil(MovementCalibration(exercise: .bicepCurl, bottom: bottom, top: .init(-0.9, 0.44, 0)))
     }
 

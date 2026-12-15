@@ -1,37 +1,64 @@
 import Foundation
 
-public struct LateralRaiseCalibration: Sendable {
+public enum ArmArcStyle: Sendable {
+    case lateralRaise, frontRaise, tricepsKickback
+
+    fileprivate var settings: Settings {
+        switch self {
+        case .lateralRaise:
+            .init(calibration: 45...112, offPlane: 0.42, crest: 0.80, hold: 0.12, minimumDuration: 1.05)
+        case .frontRaise:
+            .init(calibration: 48...108, offPlane: 0.34, crest: 0.82, hold: 0.14, minimumDuration: 1.10)
+        case .tricepsKickback:
+            .init(calibration: 50...115, offPlane: 0.39, crest: 0.76, hold: 0.10, minimumDuration: 0.95)
+        }
+    }
+
+    fileprivate struct Settings: Sendable {
+        let calibration: ClosedRange<Double>
+        let offPlane: Double
+        let crest: Double
+        let hold: TimeInterval
+        let minimumDuration: TimeInterval
+    }
+}
+
+public struct ArmArcCalibration: Sendable {
     private let bottom: Vector3
-    private let lateral: Vector3
+    private let tangent: Vector3
     private let normal: Vector3
     fileprivate let arc: Double
+    fileprivate let settings: ArmArcStyle.Settings
 
-    public init?(bottom: Vector3, raised: Vector3) {
+    public init?(bottom: Vector3, raised: Vector3, style: ArmArcStyle = .lateralRaise) {
         guard let bottom = bottom.unit, let raised = raised.unit,
               let normal = bottom.cross(raised).unit else { return nil }
         let angle = acos(min(1, max(-1, bottom.dot(raised))))
-        guard (45...112).contains(angle * 180 / .pi) else { return nil }
+        let settings = style.settings
+        guard settings.calibration.contains(angle * 180 / .pi) else { return nil }
         self.bottom = bottom
         self.normal = normal
-        self.lateral = normal.cross(bottom)
+        self.tangent = normal.cross(bottom)
+        self.settings = settings
         self.arc = angle
     }
 
     fileprivate func measure(_ sample: MotionSample) -> (progress: Double, offPlane: Double, velocity: Double)? {
         guard let gravity = sample.gravity.unit else { return nil }
-        let angle = atan2(gravity.dot(lateral), gravity.dot(bottom))
+        let angle = atan2(gravity.dot(tangent), gravity.dot(bottom))
         // In wrist coordinates gravity rotates opposite the device's gyroscope.
         return (angle / arc, abs(gravity.dot(normal)), -sample.rotation.dot(normal))
     }
 }
 
-/// A controlled sideways raise needs a stable crest and matching gyro travel in both directions.
-public struct LateralRaiseDetector: Sendable {
+/// Counts a calibrated arm arc with a stable endpoint and matching gyro travel in both directions.
+public struct ArmArcDetector: Sendable {
     public enum Phase: String, Sendable {
         case seekingBottom, atBottom, lifting, crest, lowering
     }
 
-    private let calibration: LateralRaiseCalibration
+    private let calibration: ArmArcCalibration
+    public var topThreshold: Double { calibration.settings.crest }
     public private(set) var progress: Double?
     public private(set) var phase: Phase = .seekingBottom
 
@@ -43,7 +70,7 @@ public struct LateralRaiseDetector: Sendable {
     private var outwardRotation = 0.0
     private var returnRotation = 0.0
 
-    public init(calibration: LateralRaiseCalibration) {
+    public init(calibration: ArmArcCalibration) {
         self.calibration = calibration
     }
 
@@ -55,7 +82,7 @@ public struct LateralRaiseDetector: Sendable {
         if delta > 0.25 { resetCandidate() }
 
         guard let reading = calibration.measure(sample),
-              (-0.35...1.40).contains(reading.progress), reading.offPlane < 0.42,
+              (-0.35...1.40).contains(reading.progress), reading.offPlane < calibration.settings.offPlane,
               sample.rotation.length < 4.5, sample.acceleration.length < 0.9 else {
             resetCandidate()
             return false
@@ -89,22 +116,22 @@ public struct LateralRaiseDetector: Sendable {
                 resetCandidate()
             } else {
                 outwardRotation = max(0, outwardRotation + reading.velocity * delta)
-                if position >= 0.80, abs(reading.velocity) <= 1.25, outwardRotation >= calibration.arc * 0.32 {
+                if position >= topThreshold, abs(reading.velocity) <= 1.25, outwardRotation >= calibration.arc * 0.32 {
                     if crestSince == nil { crestSince = sample.time }
-                    if let crestSince, sample.time - crestSince >= 0.12 { phase = .crest }
+                    if let crestSince, sample.time - crestSince >= calibration.settings.hold { phase = .crest }
                 } else {
                     crestSince = nil
                 }
             }
         case .crest:
-            if position <= 0.70 {
+            if position <= topThreshold - 0.10 {
                 leftCrestAt = sample.time
                 phase = .lowering
             }
         case .lowering:
             returnRotation = max(0, returnRotation - reading.velocity * delta)
             if atBottom, let leftBottomAt, let leftCrestAt {
-                let counted = sample.time - leftBottomAt >= 1.05
+                let counted = sample.time - leftBottomAt >= calibration.settings.minimumDuration
                     && sample.time - leftCrestAt >= 0.25
                     && returnRotation >= calibration.arc * 0.30
                 resetCandidate()
