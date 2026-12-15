@@ -113,3 +113,29 @@ extension WorkoutSetTests {
         XCTAssertEqual(summary?.plannedSetCount, 3)
     }
 }
+
+extension WorkoutSetTests {
+    func testUpgradedArchiveKeepsLegacyWorkoutAndPendingDelivery() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("workouts.json")
+        let oldID = try XCTUnwrap(UUID(uuidString: "32A85915-54CE-4387-8FF9-DFF802FF4788"))
+        try Data("""
+        {"workouts":[{"id":"\(oldID.uuidString)","exercise":"bicepCurl","startedAt":10,"endedAt":50,
+          "duration":40,"targetReps":10,"reps":8,"completion":"belowGoal"}],
+         "pending":["\(oldID.uuidString)"]}
+        """.utf8).write(to: file)
+        var archive = try WorkoutArchive(file: file)
+        XCTAssertEqual(archive.pending.first?.id, oldID)
+        var run = WorkoutRun(startedAt: .now, uptime: 0, blocks: [.init(exercise: .lateralRaise, reps: 1)])
+        XCTAssertTrue(run.recordRep(at: 1))
+        run.finish(at: .now, uptime: 2)
+        let newWorkout = try XCTUnwrap(run.complete(averageHeartRate: nil, activeEnergy: nil))
+        try archive.insert(newWorkout, enqueue: true)
+        let reopened = try WorkoutArchive(file: file)
+        XCTAssertEqual(reopened.workouts.map(\.id), [newWorkout.id, oldID])
+        XCTAssertEqual(reopened.workouts.last?.recordedSets.first?.reps, 8)
+        XCTAssertEqual(reopened.pending.count, 2)
+    }
+}

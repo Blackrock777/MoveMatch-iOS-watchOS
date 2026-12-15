@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0230BB194962AA989BE2C6C6 /* MoveMatchCore in Frameworks */ = {isa = PBXBuildFile; productRef = 28A920D4C8B778AB4B0C9859 /* MoveMatchCore */; };
+		07B00A30989FE332ECDB0777 /* MovementAnalysisTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2850C9F2F2CA0B4552EEF5BC /* MovementAnalysisTests.swift */; };
 		08D0B59E387967002AB7252B /* WorkoutAnalyticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42AAF109030966597432D41B /* WorkoutAnalyticsTests.swift */; };
 		121103DFBF69076E4F2E7599 /* WorkoutConnectivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD6B8DF141B2A6340FD2CDC1 /* WorkoutConnectivity.swift */; };
 		17F8A36B89853D38F1E92A73 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 606F9E4CA31160AFED871A2D /* Assets.xcassets */; };
@@ -72,6 +73,7 @@
 		1D157ACBF8519B2C86E889D7 /* WatchWorkoutModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWorkoutModel.swift; sourceTree = "<group>"; };
 		1D44FF854CF9117DBF1ABE4E /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		24A346CAC8024114CC232D90 /* MoveMatchTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MoveMatchTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		2850C9F2F2CA0B4552EEF5BC /* MovementAnalysisTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovementAnalysisTests.swift; sourceTree = "<group>"; };
 		34C16CA022D3B3ABC8CD34A6 /* RoutineLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutineLibraryTests.swift; sourceTree = "<group>"; };
 		42AAF109030966597432D41B /* WorkoutAnalyticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutAnalyticsTests.swift; sourceTree = "<group>"; };
 		590631125DADF23F1B7C34CF /* PrivacyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyView.swift; sourceTree = "<group>"; };
@@ -198,6 +200,7 @@
 			children = (
 				D5CF7B5DA26CF78F842146E5 /* CurlDetectorTests.swift */,
 				F0891415CE403F9B6AECFADF /* LateralRaiseTests.swift */,
+				2850C9F2F2CA0B4552EEF5BC /* MovementAnalysisTests.swift */,
 				34C16CA022D3B3ABC8CD34A6 /* RoutineLibraryTests.swift */,
 				42AAF109030966597432D41B /* WorkoutAnalyticsTests.swift */,
 				5FB9E50756E1E9DE1EDAD66B /* WorkoutSetTests.swift */,
@@ -283,7 +286,7 @@
 					0CA3C78B85EC12EBA616DD95 = {
 						DevelopmentTeam = 957CG47R75;
 						ProvisioningStyle = Automatic;
-						SystemCapabilities = "[\"com.apple.BackgroundModes\": [\"enabled\": 1], \"com.apple.HealthKit\": [\"enabled\": 1]]";
+						SystemCapabilities = "[\"com.apple.HealthKit\": [\"enabled\": 1], \"com.apple.BackgroundModes\": [\"enabled\": 1]]";
 					};
 					576CF3D13971DBAB93B0C492 = {
 						DevelopmentTeam = 957CG47R75;
@@ -362,6 +365,7 @@
 			files = (
 				CEC183AAB4BE25C95B570FE4 /* CurlDetectorTests.swift in Sources */,
 				A798EA3427B30052A4F97E7A /* LateralRaiseTests.swift in Sources */,
+				07B00A30989FE332ECDB0777 /* MovementAnalysisTests.swift in Sources */,
 				B731D104AD02CC0A0CBB6813 /* RoutineLibraryTests.swift in Sources */,
 				08D0B59E387967002AB7252B /* WorkoutAnalyticsTests.swift in Sources */,
 				EC05978ADF169A7CE570F4AC /* WorkoutSetTests.swift in Sources */,
