@@ -1,63 +1,56 @@
 # How MoveMatch works
 
-MoveMatch runs most of its logic on the Watch. Its iPhone app shows the Watch’s progress and stores the workouts it receives.
-
-## Architecture and data flow
+The Watch captures its own exercise data and owns the active workout. The iPhone displays incoming state, stores completed workouts and manages routine editing.
 
 ```mermaid
 flowchart LR
-    Motion["Core Motion on Watch"] --> Detector["Calibrated curl detector"]
-    Detector --> Model["Watch workout view model"]
-    Health["HealthKit workout session"] --> Model
-    Model --> WatchUI["Watch display and goal haptic"]
-    Model -->|Live snapshot| Link["WatchConnectivity"]
-    Model -->|Finished summary| WatchJSON["Watch JSON archive and sync queue"]
-    WatchJSON -->|Queued summary| Link
-    Link --> Phone["iPhone view model"]
-    Phone --> PhoneUI["Dashboard, Live Workout and History"]
-    Phone -->|Save by workout ID| PhoneJSON["iPhone JSON archive"]
-    PhoneJSON -->|Receipt after save| Link
-    Link -->|Clear pending delivery| WatchJSON
+    Motion["Watch Core Motion"] --> Detect["Selected movement detector"]
+    Detect --> Run["Watch workout and rest state"]
+    Detect --> Stats["Optional motion insights"]
+    Stats --> Run
+    Health["Watch HealthKit session"] --> Run
+    Run --> WatchUI["Watch display and haptics"]
+    Run -->|Latest state| Link["WatchConnectivity"]
+    Run -->|Finished summary| Archive["Watch workout file and queue"]
+    Archive -->|Queued summary| Link
+    Link -->|State and completed workouts| Phone["iPhone live view and history"]
+    Phone -->|Receipt after save| Link
+    Editor["iPhone routine editor"] -->|Versioned catalog| Link
+    Link --> Download["Saved Watch routine library"]
+    Download --> Run
 ```
 
-### How the Watch app runs
+## From wrist motion to a rep
 
-The Xcode project has one iPhone target and one Watch app target. The iPhone build embeds the Watch app, with matching identifiers that identify the companion relationship. The Watch app has its own process and can start a workout while the phone app is closed. SwiftUI views observe their local view model. Framework delegate events return to the main actor before they change view state. [Apple’s watchOS project setup](https://developer.apple.com/documentation/watchos-apps/setting-up-a-watchos-project)
+An accelerometer measures linear acceleration. The raw signal includes gravity. A gyroscope measures angular velocity around the Watch’s axes. Core Motion combines sensor readings to return a gravity vector, user acceleration with gravity removed, attitude, rotation rate and sensor timestamps. The app samples at 40 Hz by default. During calibration, acceleration and rotation help it wait for a steady wrist before capturing each pose. [Apple’s guide to processed motion](https://developer.apple.com/documentation/coremotion/getting-processed-device-motion-data)
 
-### What the motion sensors measure
+**Bicep Curl** uses the original detector. Its calibration maps an arm-down pose and a curled pose to a signed gravity arc. A low-pass filter smooths the estimate. The detector follows bottom, rising, raised, falling and bottom. Different thresholds for entering and leaving the top prevent repeated counting near the boundary. Duration and gap checks reject some accidental movements.
 
-An accelerometer can sense linear motion along three directions. Its raw measurement includes the effect of gravity. A gyroscope reports how fast the device rotates about three axes in radians per second. It responds when you turn your wrist, even if you are standing still.
+**Lateral Raise (Experimental)** calibrates an arm-down pose and a sideways raise with a steady wrist. The detector checks a narrower calibration angle, waits for a stable crest and integrates angular velocity in both directions along the learned plane. This combination rejects several synthetic half raises and inconsistent traces. Similar wrist rotations can still imitate either exercise. The sensor observes the Watch’s motion, so calibration cannot isolate the shoulder or elbow.
 
-Core Motion combines sensor readings into processed device-motion frames. A frame includes user acceleration with gravity removed, a gravity vector in Watch coordinates, rotation rate, attitude and a monotonic sensor timestamp. MoveMatch starts at 40 samples per second. During pose capture it uses acceleration and rotation rate to reject motion. The curl detector follows the changing gravity direction. The debug screen shows the processed readings including roll, pitch and yaw. [Apple’s guide to processed motion](https://developer.apple.com/documentation/coremotion/getting-processed-device-motion-data)
+## From reps to sets
 
-### How a curl becomes one rep
+A `WorkoutBlock` gives one exercise, set count, rep target and rest duration. `WorkoutRun` turns those blocks into an ordered series. On an intermediate goal the Watch stops sampling and starts rest. Rest expiry makes the next set ready, and pressing the button begins it. Exercise changes require calibration again. Manual corrections below an auto-completed goal reopen that set. Haptics for the same set goal occur once.
 
-1. Hold the arm-down pose and then your raised curl pose. Each capture requires about three quarters of a second of steadiness. Together the two gravity directions define an arc in the wearer’s Watch coordinates.
-2. On each sample, project gravity onto the plane of the calibrated arc. The signed angle along that plane tells the detector how far the wrist has moved. The app rejects samples far outside the learned plane. This is a wrist-motion proxy for the curl, rather than a direct measurement of elbow angle.
-3. Smooth the angle with a time-based low-pass filter. The smoothing interval is in seconds so the detector behaves similarly at 25 and 50 Hz.
-4. The detector first waits for a stable bottom pose. It then follows **bottom → rising → raised → falling → bottom**. To finish a rep, the wrist must reach the raised threshold, clear a lower threshold on the way down and settle near the bottom.
-5. Different thresholds for entering and leaving a pose provide hysteresis. Minimum leg and rep times, an overall timeout, a short cooldown and a reset on sample gaps help reject noise and interrupted movements. Pausing discards any unfinished rep and resuming requires returning to the bottom.
+Workout time uses device uptime, includes programmed rest and excludes explicit pauses. Rest uses the same monotonic clock, so a change to the device’s wall clock does not jump the countdown. The phone uses the Watch’s most recent deadline for the live countdown and shows the last received data when updates are delayed.
 
-The calibration adapts to how the Watch sits on your wrist. It assumes your curl follows roughly the same plane from rep to rep. Similar wrist rotations can produce a similar trace, which is why the physical test includes half reps and other movements.
+## What Motion Insights measure
 
-### How Apple Health fits in
+The optional observer reads the detector’s progress without deciding whether a rep counts. It estimates the time from the first meaningful departure to the detector’s confirmed finish. The highest measured wrist angle splits that interval into up and down tempo. Per-set values include average range relative to calibration and the spread between the smallest and largest measured peak. An observed partial arc is a meaningful departure and return that stayed below the raise threshold. Noise, gaps and interrupted candidates are excluded where the observer can identify them.
 
-`HKHealthStore` asks to write workouts and read heart rate and active energy. A Watch `HKWorkoutSession` with the traditional strength training activity keeps the Watch workout active, including when you lower your wrist. Its `HKLiveWorkoutBuilder` receives samples. The app reads available statistics and uses an independent, pause-aware elapsed timer. If HealthKit withholds a reading, the app leaves it empty. Apple does not reveal whether read permission was denied, so missing values are labelled **Unavailable**.
+These values use detector timing and sensor observations before any correction to logged repetitions. They do not measure joint angles or exercise form, and cannot assess injury risk or medical conditions. MoveMatch retains the aggregates only when Motion Insights is enabled. Raw samples are never stored by the production workout flow.
 
-Finishing stops the workout activity. After the session reports it has stopped, the live builder ends collection and saves the workout once. The service ends the HealthKit session when the builder finishes. MoveMatch’s own summary also contains fields such as the number of curl repetitions. [Apple’s HealthKit workout guide](https://developer.apple.com/documentation/healthkit/running-workout-sessions)
+## HealthKit and independence
 
-### How the phone catches up
+The Watch asks to write workouts and read heart rate and active energy. A traditional strength training session keeps the Watch workout active in the background when permissions allow. The builder provides available measurements and saves one HealthKit workout for the entire session, including routines with several exercises. A missing measurement displays as **Unavailable** because HealthKit does not disclose read denial. MoveMatch’s local summary holds its own set breakdown. [Apple’s workout-session guide](https://developer.apple.com/documentation/healthkit/running-workout-sessions)
 
-`sendMessage` sends recent progress immediately when the counterpart is reachable. `updateApplicationContext` stores the latest state for later delivery. `transferUserInfo` queues each completed workout and its eventual receipt. A sequence number orders snapshots for the same workout. For different workouts the phone compares start dates. The phone keeps received summaries by UUID, so a retry never adds a second history row. [Apple’s WatchConnectivity guide](https://developer.apple.com/documentation/watchconnectivity/transferring-data-with-watch-connectivity)
+## Sync and local storage
 
-### How local storage works
+- `sendMessage` provides immediate state when reachable. `updateApplicationContext` carries recent state with the set phase and rest deadline for later delivery. Sequence numbers prevent an earlier update reopening a finished workout.
+- `transferUserInfo` queues individual summaries and receipts. The Watch writes the summary and pending ID in one atomic operation. The iPhone deduplicates by workout ID and acknowledges only after saving.
+- The phone’s latest routine catalog travels in the opposite direction using application context. The Watch ignores stale versions and acknowledges the version it has persisted. Routine updates do not alter a plan already selected for the current workout.
+- The app stores a protected Codable archive in each device’s Application Support folder. Optional fields preserve older data. A legacy summary becomes a one-set breakdown when read. [Apple’s WatchConnectivity guide](https://developer.apple.com/documentation/watchconnectivity/transferring-data-with-watch-connectivity)
 
-Each app uses its Application Support directory and a Codable JSON file. The Watch saves a summary and its pending ID together in a single atomic write, so it can retry delivery after relaunch. The phone sends a receipt only after its local write succeeds. MoveMatch applies file protection and excludes its own archive directory from device backups. The HealthKit workout remains subject to your Apple Health settings. [Apple’s guide to protecting HealthKit data](https://developer.apple.com/documentation/healthkit/protecting-user-privacy)
+## Adding another exercise
 
-## What to show your mentors
-
-1. Start on the Watch. Explain the two calibration poses, then perform one slow curl. Show why the rep count changes on the way back down.
-2. Open **Sensor Debug** in a Debug build. Point out which values change as you bend your arm and which values show wrist movement during the still poses.
-3. Walk through `CurlDetector.ingest` and one synthetic test. Explain hysteresis and why a synthetic test cannot measure accuracy on a person.
-4. Close or disconnect the iPhone during a set. Finish on Watch and reconnect. Show the single saved history record and explain why the pending summary survives a failed or delayed transfer.
-5. Present a small result table with counted reps versus detected reps, the Watch model and fit, and any conditions that caused misses or extra counts. Use the [device testing sheet](Docs/DEVICE-TESTING.md).
+First describe a specific variant, collect labelled physical traces and record confusable movements. Check what the wrist can observe and write test traces with invalid examples. Only then add another calibration profile and detector. See the [future exercise evaluation and ML roadmap](Docs/ML-ROADMAP.md).

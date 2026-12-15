@@ -1,9 +1,17 @@
 import Foundation
 
-public enum Exercise: String, Codable, Sendable {
-    case bicepCurl
+public enum Exercise: String, CaseIterable, Codable, Sendable {
+    case bicepCurl, lateralRaise
 
-    public var name: String { "Bicep Curl" }
+    public var name: String {
+        switch self {
+        case .bicepCurl: "Bicep Curl"
+        case .lateralRaise: "Lateral Raise"
+        }
+    }
+
+    public var isExperimental: Bool { self == .lateralRaise }
+    public var selectionTitle: String { isExperimental ? "\(name) (Experimental)" : name }
 }
 
 public enum WorkoutStatus: String, Codable, Sendable {
@@ -45,12 +53,32 @@ public struct WorkoutSummary: Codable, Equatable, Identifiable, Sendable {
     public let averageHeartRate: Double?
     public let activeEnergy: Double?
     public let completion: WorkoutCompletion
+    public let sets: [RecordedWorkoutSet]?
+    public let plannedSetCount: Int?
+    public let routineName: String?
+
+    /// Older archives recorded only one exercise and one repetition count.
+    public var recordedSets: [RecordedWorkoutSet] {
+        sets ?? [.init(position: 1, exercise: exercise, targetReps: targetReps, reps: reps)]
+    }
+
+    public var exercises: [Exercise] {
+        recordedSets.reduce(into: []) { result, set in
+            if !result.contains(set.exercise) { result.append(set.exercise) }
+        }
+    }
+
+    public var displayName: String {
+        if let routineName { return routineName }
+        return exercises.count > 1 ? "Strength Workout" : exercise.name
+    }
 
     public init(
         id: UUID, exercise: Exercise = .bicepCurl, startedAt: Date, endedAt: Date,
         duration: TimeInterval, targetReps: Int, reps: Int,
         averageHeartRate: Double? = nil, activeEnergy: Double? = nil,
-        completion: WorkoutCompletion
+        completion: WorkoutCompletion, sets: [RecordedWorkoutSet]? = nil,
+        plannedSetCount: Int? = nil, routineName: String? = nil
     ) {
         self.id = id
         self.exercise = exercise
@@ -62,6 +90,9 @@ public struct WorkoutSummary: Codable, Equatable, Identifiable, Sendable {
         self.averageHeartRate = averageHeartRate
         self.activeEnergy = activeEnergy
         self.completion = completion
+        self.sets = sets
+        self.plannedSetCount = plannedSetCount
+        self.routineName = routineName
     }
 }
 
@@ -76,11 +107,14 @@ public struct WorkoutSnapshot: Codable, Equatable, Identifiable, Sendable {
     public let heartRate: Double?
     public let elapsed: TimeInterval
     public let state: WorkoutStatus
+    public let setProgress: WorkoutSetProgress?
+    public let routineName: String?
 
     public init(
         id: UUID, exercise: Exercise = .bicepCurl, startedAt: Date, sequence: UInt64,
         updatedAt: Date, targetReps: Int, reps: Int, heartRate: Double?,
-        elapsed: TimeInterval, state: WorkoutStatus
+        elapsed: TimeInterval, state: WorkoutStatus, setProgress: WorkoutSetProgress? = nil,
+        routineName: String? = nil
     ) {
         self.id = id
         self.exercise = exercise
@@ -92,6 +126,8 @@ public struct WorkoutSnapshot: Codable, Equatable, Identifiable, Sendable {
         self.heartRate = heartRate
         self.elapsed = elapsed
         self.state = state
+        self.setProgress = setProgress
+        self.routineName = routineName
     }
 
     public func supersedes(_ current: Self?) -> Bool {
@@ -111,7 +147,7 @@ public extension WorkoutSummary {
         .init(
             id: id, exercise: exercise, startedAt: startedAt, sequence: .max,
             updatedAt: endedAt, targetReps: targetReps, reps: reps, heartRate: nil,
-            elapsed: duration, state: completion == .interrupted ? .interrupted : .finished
+            elapsed: duration, state: completion == .interrupted ? .interrupted : .finished, routineName: routineName
         )
     }
 }

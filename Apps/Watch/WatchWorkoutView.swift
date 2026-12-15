@@ -51,7 +51,10 @@ struct WatchWorkoutView: View {
         }
         #if DEBUG && targetEnvironment(simulator)
         .onAppear {
-            if ProcessInfo.processInfo.arguments.contains("--synthetic-demo") {
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("--synthetic-gym-demo") {
+                model.startDemo(shortRestDemo: true)
+            } else if arguments.contains("--synthetic-demo") {
                 model.startDemo()
             }
         }
@@ -69,23 +72,41 @@ struct WatchWorkoutView: View {
 
     private var home: some View {
         Group {
-            Label("Bicep Curl", systemImage: "dumbbell.fill")
-                .font(.headline)
-                .foregroundStyle(.cyan)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Rep goal")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Stepper(value: $model.goal, in: 1...50) {
-                    Text("\(model.goal) reps").monospacedDigit()
+            if !model.routines.isEmpty {
+                Picker("Workout", selection: $model.selectedRoutineID) {
+                    Text("Quick Workout").tag(nil as UUID?)
+                    ForEach(model.routines) { routine in
+                        Text(routine.name).tag(Optional(routine.id))
+                    }
                 }
-                .accessibilityLabel("Repetition goal")
-                .accessibilityValue("\(model.goal) repetitions")
+                .disabled(model.busy)
+            }
+            if let routine = model.selectedRoutine {
+                ForEach(Array(routine.blocks.enumerated()), id: \.offset) { _, block in
+                    Text("\(block.exercise.selectionTitle) · \(block.sets) × \(block.reps)")
+                        .font(.caption)
+                }
+            } else {
+                Picker("Exercise", selection: $model.manualBlock.exercise) {
+                    ForEach(Exercise.allCases, id: \.self) { exercise in
+                        Text(exercise.selectionTitle).tag(exercise)
+                    }
+                }
+                .disabled(model.busy)
+                quickWorkoutOptions
             }
             Button("Start Workout", systemImage: "play.fill") { model.prepare() }
                 .buttonStyle(.borderedProminent)
                 .disabled(model.busy)
             if model.busy { ProgressView("Preparing…") }
+            Toggle("Motion Insights", isOn: $model.includeMotionInsights)
+                .font(.footnote)
+                .accessibilityHint("Experimental wrist motion summaries")
+                .disabled(model.busy)
+            if model.includeMotionInsights {
+                Text("Experimental · Reports wrist range and tempo.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
             Label(model.connection.title, systemImage: model.connection.icon)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -97,35 +118,74 @@ struct WatchWorkoutView: View {
         }
     }
 
+    private var quickWorkoutOptions: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Stepper(WorkoutDisplay.sets(model.manualBlock.sets), value: $model.manualBlock.sets, in: WorkoutBlock.setRange)
+                .accessibilityLabel("Number of sets")
+                .accessibilityValue(model.manualBlock.sets.formatted())
+            Stepper(WorkoutDisplay.repetitions(model.manualBlock.reps), value: $model.manualBlock.reps, in: WorkoutBlock.repRange)
+                .accessibilityLabel("Repetitions per set")
+                .accessibilityValue(model.manualBlock.reps.formatted())
+            if model.manualBlock.sets > 1 {
+                Stepper("Rest \(WorkoutDisplay.duration(Double(model.manualBlock.restSeconds)))",
+                        value: $model.manualBlock.restSeconds, in: WorkoutBlock.restRange, step: 5)
+                    .accessibilityLabel("Rest duration")
+                    .accessibilityValue("\(model.manualBlock.restSeconds) seconds")
+            }
+        }
+        .disabled(model.busy)
+    }
+
     private var calibration: some View {
         Group {
             Label("Calibrate", systemImage: "scope")
                 .font(.headline)
                 .foregroundStyle(.cyan)
-            Text(model.calibrationStep.title).font(.headline)
-            Text(model.calibrationStep.instruction).font(.footnote)
+            Text(model.exercise.selectionTitle).font(.caption).foregroundStyle(.secondary)
+            Text(model.calibrationStep.title(for: model.exercise)).font(.headline)
+            Text(model.calibrationStep.instruction(for: model.exercise)).font(.footnote)
             if model.capturing {
                 ProgressView(value: model.poseProgress)
                     .accessibilityLabel("Hold your wrist still")
             }
             Button(model.calibrationStep.action) { model.calibrationAction() }
                 .buttonStyle(.borderedProminent)
-                .disabled(model.capturing || model.busy)
+                .disabled(model.capturing || model.busy || model.status == .paused)
             if model.busy { ProgressView("Starting…") }
-            Button("Cancel", role: .cancel) { model.cancelCalibration() }
-                .disabled(model.busy)
+            if model.status == .paused {
+                Button("Resume", systemImage: "play.fill") { model.resume() }
+            }
+            if model.isBetweenExercises {
+                Button("Finish Workout") { confirmFinish = true }
+            } else {
+                Button("Cancel", role: .cancel) { model.cancelCalibration() }
+                    .disabled(model.busy)
+            }
         }
     }
 
     private var workout: some View {
         Group {
             if model.simulated { demoLabel }
-            Label(model.status?.title ?? "Starting", systemImage: "dumbbell.fill")
+            Label(model.exercise.selectionTitle, systemImage: "dumbbell.fill")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.cyan)
-            RepRing(count: model.reps, goal: model.activeGoal, lineWidth: 7)
-                .frame(maxWidth: typeSize.isAccessibilitySize ? 175 : 118)
-                .frame(maxWidth: .infinity)
+            if let status = model.status, status != .running {
+                Text(status.title).font(.footnote.weight(.semibold))
+            }
+            if model.status != .finishing, model.setPhase == .resting || model.setPhase == .ready {
+                restPanel
+            } else {
+                RepRing(count: model.reps, goal: model.activeGoal, lineWidth: 7)
+                    .frame(maxWidth: typeSize.isAccessibilitySize ? 175 : 106)
+                    .frame(maxWidth: .infinity)
+                if model.setCount > 1 {
+                    Text("Set \(model.setPosition) of \(model.setCount)").font(.caption)
+                }
+                if model.reps >= model.activeGoal, model.status == .running {
+                    Label("Goal reached", systemImage: "checkmark.circle").font(.caption)
+                }
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 12) { liveMetrics }
                 VStack(alignment: .leading, spacing: 8) { liveMetrics }
@@ -140,8 +200,53 @@ struct WatchWorkoutView: View {
                     Button("Pause", systemImage: "pause.fill") { model.pause() }
                 }
                 Button("Finish", systemImage: "stop.fill") { confirmFinish = true }
+                if model.status == .running {
+                    HStack {
+                        Button("Subtract one rep", systemImage: "minus.circle") { model.correctReps(by: -1) }
+                            .disabled(model.reps == 0)
+                        Button("Add one rep", systemImage: "plus.circle") { model.correctReps(by: 1) }
+                    }
+                    .labelStyle(.iconOnly)
+                    .font(.headline)
+                }
             }
         }
+    }
+
+    private var restPanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Set \(model.setPosition) complete · \(WorkoutDisplay.repetitions(model.reps))")
+                .font(.footnote.weight(.semibold))
+            if model.setPhase == .resting {
+                Text(WorkoutDisplay.duration(ceil(model.restRemaining)))
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .monospacedDigit()
+                    .accessibilityLabel("Rest remaining")
+                    .accessibilityValue("\(Int(ceil(model.restRemaining))) seconds")
+                if model.status == .running {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { restControls }
+                        VStack(spacing: 6) { restControls }
+                    }
+                }
+            } else if model.status == .running {
+                if let next = model.nextExercise, next != model.exercise {
+                    Text("Next · \(next.selectionTitle)").font(.caption)
+                }
+                Button("Begin Set \(model.setPosition + 1)", systemImage: "play.fill") { model.beginNextSet() }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
+    private var restControls: some View {
+        Group {
+            Button("Skip", systemImage: "forward.end") { model.skipRest() }
+                .accessibilityLabel("Skip rest")
+            Button("+15 s") { model.extendRest() }
+                .accessibilityLabel("Add 15 seconds to rest")
+        }
+        .font(.footnote.weight(.semibold))
     }
 
     private var liveMetrics: some View {
@@ -159,9 +264,19 @@ struct WatchWorkoutView: View {
                 .font(.headline)
                 .foregroundStyle(.cyan)
             WorkoutMetric(title: "Repetitions", value: "\(result.reps) of \(result.targetReps)", symbol: "dumbbell")
+            if let planned = result.plannedSetCount, planned > 1 {
+                Text("\(result.recordedSets.filter(\.reachedGoal).count) of \(planned) set goals")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             WorkoutMetric(title: "Duration", value: WorkoutDisplay.duration(result.duration), symbol: "timer")
             WorkoutMetric(title: "Avg. heart rate", value: WorkoutDisplay.heartRate(result.averageHeartRate), symbol: "heart.fill", sensitive: true)
             WorkoutMetric(title: "Active energy", value: WorkoutDisplay.energy(result.activeEnergy), symbol: "flame", sensitive: true)
+            if result.recordedSets.contains(where: { $0.movementAnalysis != nil }) {
+                Text(model.simulated ? "Synthetic motion insights" : "Experimental motion insights in iPhone history")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             if !model.simulated {
                 Text(model.summarySyncStatus).font(.footnote).foregroundStyle(.secondary)
             }
@@ -198,16 +313,18 @@ private struct WatchDiagnostics: View {
                         if let progress = model.debugProgress {
                             Text("Arc \(progress, format: .percent.precision(.fractionLength(0)))")
                         }
-                        if let phase = model.debugPhase { Text("Detector \(phase.rawValue)") }
+                        if let phase = model.debugPhase { Text("Detector \(phase)") }
                     }
                 } else {
                     Text("Sensors are paused or waiting for samples.")
                 }
-                Section("Detection") {
-                    slider("Bottom", value: $model.tuning.bottomThreshold, range: 0.08...0.28)
-                    slider("Top", value: $model.tuning.topThreshold, range: 0.60...0.95)
-                    slider("Hysteresis", value: $model.tuning.hysteresis, range: 0.04...0.15)
-                    Button("Reset thresholds") { model.tuning = .init() }
+                if model.exercise == .bicepCurl {
+                    Section("Curl thresholds") {
+                        slider("Bottom", value: $model.tuning.bottomThreshold, range: 0.08...0.28)
+                        slider("Top", value: $model.tuning.topThreshold, range: 0.60...0.95)
+                        slider("Hysteresis", value: $model.tuning.hysteresis, range: 0.04...0.15)
+                        Button("Reset thresholds") { model.tuning = .init() }
+                    }
                 }
                 Section("Next sensor start") {
                     Picker("Sample rate", selection: $model.sampleRate) {

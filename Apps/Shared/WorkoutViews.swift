@@ -1,6 +1,14 @@
 import SwiftUI
 
 enum WorkoutDisplay {
+    static func repetitions(_ value: Int) -> String {
+        "\(value.formatted()) \(value == 1 ? "rep" : "reps")"
+    }
+
+    static func sets(_ value: Int) -> String {
+        "\(value.formatted()) \(value == 1 ? "set" : "sets")"
+    }
+
     static func duration(_ time: TimeInterval) -> String {
         let seconds = Int(max(0, time.rounded(.down)))
         if seconds >= 3600 {
@@ -19,6 +27,7 @@ enum WorkoutDisplay {
 }
 
 struct RepRing: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let count: Int
     let goal: Int
     var lineWidth: CGFloat = 9
@@ -33,11 +42,12 @@ struct RepRing: View {
                 .trim(from: 0, to: progress)
                 .stroke(.cyan.gradient, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: progress)
             VStack(spacing: 0) {
                 Text(count, format: .number)
                     .font(.system(.largeTitle, design: .rounded, weight: .bold))
                     .monospacedDigit()
-                Text("of \(goal) reps")
+                Text("of \(WorkoutDisplay.repetitions(goal))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

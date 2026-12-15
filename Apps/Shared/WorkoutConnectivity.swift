@@ -31,6 +31,8 @@ final class WorkoutConnectivity: NSObject {
         static let snapshot = "snapshot.v1"
         static let workout = "workout.v1"
         static let receipt = "receipt.v1"
+        static let routineCatalog = "routines.v1"
+        static let routineReceipt = "routines.receipt.v1"
     }
 
     private let session: WCSession? = WCSession.isSupported() ? .default : nil
@@ -44,6 +46,8 @@ final class WorkoutConnectivity: NSObject {
     var onSnapshot: ((WorkoutSnapshot) -> Void)?
     var onWorkout: ((WorkoutSummary) -> Void)?
     var onReceipt: ((UUID) -> Void)?
+    var onRoutineCatalog: ((RoutineCatalog) -> Void)?
+    var onRoutineReceipt: ((Date) -> Void)?
 
     func start() {
         guard !started else { return }
@@ -81,9 +85,17 @@ final class WorkoutConnectivity: NSObject {
         let now = ProcessInfo.processInfo.systemUptime
         let changed = lastContext?.id != snapshot.id || lastContext?.state != snapshot.state
             || lastContext?.reps != snapshot.reps
-        if changed || (!snapshot.state.isTerminal && now - lastContextTime >= 5) {
+            || lastContext?.setProgress?.position != snapshot.setProgress?.position
+            || lastContext?.setProgress?.phase != snapshot.setProgress?.phase
+        let restDeadlineChanged: Bool
+        if let old = lastContext?.setProgress?.restEndsAt, let new = snapshot.setProgress?.restEndsAt {
+            restDeadlineChanged = abs(new.timeIntervalSince(old)) > 1
+        } else {
+            restDeadlineChanged = false
+        }
+        if changed || restDeadlineChanged || (!snapshot.state.isTerminal && now - lastContextTime >= 5) {
             do {
-                try session.updateApplicationContext(payload)
+                try updateContext(data, key: Key.snapshot, on: session)
                 lastContext = snapshot
                 lastContextTime = now
             } catch {
@@ -95,6 +107,32 @@ final class WorkoutConnectivity: NSObject {
                 DispatchQueue.main.async { self?.refresh() }
             }
         }
+    }
+
+    func publishRoutines(_ catalog: RoutineCatalog) {
+        publishContext(catalog, key: Key.routineCatalog)
+    }
+
+    func acknowledgeRoutines(_ revision: Date) {
+        publishContext(revision, key: Key.routineReceipt)
+    }
+
+    private func publishContext<Value: Encodable>(_ value: Value, key: String) {
+        guard let session, session.activationState == .activated,
+              let data = try? JSONEncoder().encode(value) else { return }
+        do {
+            try updateContext(data, key: key, on: session)
+        } catch {
+            logger.debug("Routine sync is waiting for the companion.")
+        }
+    }
+
+    private func updateContext(_ value: Data, key: String, on session: WCSession) throws {
+        // WatchConnectivity replaces the whole context. Preserve the other fields.
+        var context = session.applicationContext
+        guard context[key] as? Data != value else { return }
+        context[key] = value
+        try session.updateApplicationContext(context)
     }
 
     func enqueue(_ workout: WorkoutSummary) {
@@ -133,22 +171,30 @@ final class WorkoutConnectivity: NSObject {
     #endif
 
     nonisolated private func receive(_ payload: [String: Any]) {
+        #if os(iOS)
         let snapshot = (payload[Key.snapshot] as? Data)
             .flatMap { try? JSONDecoder().decode(WorkoutSnapshot.self, from: $0) }
         let workout = (payload[Key.workout] as? Data)
             .flatMap { try? JSONDecoder().decode(WorkoutSummary.self, from: $0) }
-        let receipt = (payload[Key.receipt] as? String).flatMap(UUID.init(uuidString:))
+        let routineReceipt = (payload[Key.routineReceipt] as? Data)
+            .flatMap { try? JSONDecoder().decode(Date.self, from: $0) }
         DispatchQueue.main.async { [weak self] in
-            #if os(iOS)
             if let snapshot { self?.onSnapshot?(snapshot) }
             if let workout { self?.onWorkout?(workout) }
-            #else
+            if let routineReceipt { self?.onRoutineReceipt?(routineReceipt) }
+        }
+        #else
+        let receipt = (payload[Key.receipt] as? String).flatMap(UUID.init(uuidString:))
+        let catalog = (payload[Key.routineCatalog] as? Data)
+            .flatMap { try? JSONDecoder().decode(RoutineCatalog.self, from: $0) }
+        DispatchQueue.main.async { [weak self] in
             if let receipt {
                 self?.recentAttempts[receipt] = nil
                 self?.onReceipt?(receipt)
             }
-            #endif
+            if let catalog { self?.onRoutineCatalog?(catalog) }
         }
+        #endif
     }
 }
 
@@ -179,7 +225,10 @@ extension WorkoutConnectivity: WCSessionDelegate {
 
     #if os(iOS)
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {
-        DispatchQueue.main.async { [weak self] in self?.refresh() }
+        DispatchQueue.main.async { [weak self] in
+            self?.onRoutineReceipt?(.distantPast)
+            self?.refresh()
+        }
     }
 
     nonisolated func sessionDidDeactivate(_ session: WCSession) { session.activate() }

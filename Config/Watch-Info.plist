@@ -19,7 +19,7 @@
         <string>audio</string>
     </array>
     <key>NSMotionUsageDescription</key>
-    <string>MoveMatch uses Apple Watch motion to calibrate your wrist position and count bicep curls.</string>
+    <string>MoveMatch uses Apple Watch motion to calibrate your wrist position and count repetitions for the selected exercise.</string>
     <key>NSHealthShareUsageDescription</key>
     <string>MoveMatch reads heart rate and active energy to show metrics for your workout and sync its summary with your paired iPhone.</string>
     <key>NSHealthUpdateUsageDescription</key>

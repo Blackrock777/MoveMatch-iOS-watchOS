@@ -11,32 +11,43 @@ final class WatchWorkoutModel {
     enum CalibrationStep {
         case bottom, raised, ready
 
-        var title: String {
+        func title(for exercise: Exercise) -> String {
             switch self {
             case .bottom: "Arm down"
-            case .raised: "Curl up"
+            case .raised: exercise == .bicepCurl ? "Curl up" : "Raise to the side"
             case .ready: "Ready"
             }
         }
 
-        var instruction: String {
-            switch self {
-            case .bottom:
+        func instruction(for exercise: Exercise) -> String {
+            switch (self, exercise) {
+            case (.bottom, .bicepCurl):
                 "Keep your elbow at your side, arm down and palm facing forward. Tap Capture, then hold still."
-            case .raised:
+            case (.raised, .bicepCurl):
                 "Curl your watch hand toward your shoulder. Keep your elbow by your side and wrist straight. Tap Capture and hold."
-            case .ready:
-                "Lower your arm to the starting position. Tap Begin when you’re ready to curl."
+            case (.bottom, .lateralRaise):
+                "Stand with your watch arm at your side and palm facing your thigh. Tap Capture and hold still."
+            case (.raised, .lateralRaise):
+                "Raise your watch arm out to the side toward shoulder height. Keep a slight elbow bend and a steady wrist. Tap Capture and hold."
+            case (.ready, _):
+                "Lower your arm to the starting position. Tap Begin when you’re ready."
             }
         }
 
         var action: String { self == .ready ? "Begin" : "Capture Position" }
     }
 
-    var goal = 10
+    var manualBlock = WorkoutBlock()
+    var selectedRoutineID: UUID?
+    var includeMotionInsights = false
     var sampleRate = 40.0
     var tuning = CurlTuning() {
-        didSet { if let calibration { detector = CurlDetector(calibration: calibration, tuning: tuning) } }
+        didSet {
+            if exercise == .bicepCurl {
+                analyzer?.setTopThreshold(tuning.topThreshold)
+                if detector != nil { detector = calibration?.detector(curlTuning: tuning) }
+            }
+        }
     }
 
     private(set) var screen = Screen.home
@@ -46,22 +57,29 @@ final class WatchWorkoutModel {
     private(set) var busy = false
     private(set) var simulated = false
     private(set) var elapsed: TimeInterval = 0
+    private(set) var restRemaining: TimeInterval = 0
     private(set) var heartRate: Double?
     private(set) var connection = WatchLink.connecting
     private(set) var summary: WorkoutSummary?
     private(set) var saveNeedsRetry = false
-    var notice: String? { storageNotice ?? workoutNotice }
+    var notice: String? { storageNotice ?? workoutNotice ?? routineNotice }
 
     private var run: WorkoutRun?
     private var workoutNotice: String?
     private var storageNotice: String?
     private var capture = PoseCapture()
     private var bottom: Vector3?
-    private var calibration: CurlCalibration?
-    private var detector: CurlDetector?
+    private var calibration: MovementCalibration?
+    private var detector: MovementDetector?
+    @ObservationIgnored private var analyzer: MovementAnalyzer?
     private var useHealth = false
     private var receivedHeartRate = WorkoutHealthService.Metrics()
     private var archive: WorkoutArchive?
+    private var routineNotice: String?
+    private var routineLibrary: RoutineLibrary?
+    private var pendingCatalog: RoutineCatalog?
+    private var preparedBlocks: [WorkoutBlock] = []
+    private var preparedRoutineName: String?
     private let motion = MotionService()
     private let health = WorkoutHealthService()
     private let transport = WorkoutConnectivity()
@@ -74,14 +92,16 @@ final class WatchWorkoutModel {
     private var lastDebugUpdate: TimeInterval = 0
     private(set) var debugSample: MotionSample?
     private(set) var debugProgress: Double?
-    private(set) var debugPhase: CurlDetector.Phase?
+    private(set) var debugPhase: String?
     #endif
 
     static let shared = WatchWorkoutModel()
 
     init() {
         loadArchive()
+        loadRoutines()
         transport.onLink = { [weak self] in self?.linkChanged() }
+        transport.onRoutineCatalog = { [weak self] catalog in self?.receiveRoutines(catalog) }
         transport.onReceipt = { [weak self] id in self?.recordReceipt(id) }
         health.onMetrics = { [weak self] metrics in
             self?.receivedHeartRate = metrics
@@ -93,8 +113,20 @@ final class WatchWorkoutModel {
         transport.start()
     }
 
+    var routines: [WorkoutRoutine] { routineLibrary?.catalog.routines ?? [] }
+    var selectedRoutine: WorkoutRoutine? { routines.first { $0.id == selectedRoutineID } }
+    var exercise: Exercise {
+        if let run { return run.exercise }
+        if screen == .calibration, let first = preparedBlocks.first { return first.exercise }
+        return selectedRoutine?.blocks.first?.exercise ?? manualBlock.exercise
+    }
+    var isBetweenExercises: Bool { run != nil && setPhase == .preparing }
     var reps: Int { run?.reps ?? 0 }
-    var activeGoal: Int { run?.targetReps ?? goal }
+    var activeGoal: Int { run?.targetReps ?? manualBlock.reps }
+    var setPosition: Int { run?.setPosition ?? 1 }
+    var setCount: Int { run?.setCount ?? manualBlock.sets }
+    var setPhase: SetPhase? { run?.phase }
+    var nextExercise: Exercise? { run?.nextExercise }
     var status: WorkoutStatus? { run?.status }
 
     var summarySyncStatus: String {
@@ -107,6 +139,8 @@ final class WatchWorkoutModel {
         busy = true
         workoutNotice = nil
         simulated = false
+        preparedBlocks = selectedRoutine?.blocks ?? [manualBlock]
+        preparedRoutineName = selectedRoutine?.name
         Task { @MainActor in
             do {
                 useHealth = try await health.authorize()
@@ -115,18 +149,29 @@ final class WatchWorkoutModel {
                 useHealth = false
                 workoutNotice = "Apple Health couldn’t open. Motion tracking is available while MoveMatch is open."
             }
-            bottom = nil
-            calibration = nil
-            calibrationStep = .bottom
-            screen = .calibration
+            showCalibration()
             busy = false
         }
     }
 
+    private func showCalibration() {
+        bottom = nil
+        calibration = nil
+        calibrationStep = .bottom
+        poseProgress = 0
+        screen = .calibration
+    }
+
     func calibrationAction() {
-        guard !busy, !capturing else { return }
+        guard !busy, !capturing, status != .paused else { return }
         if calibrationStep == .ready {
-            startWorkout()
+            if isBetweenExercises {
+                run?.finishCalibration()
+                screen = .live
+                beginTracking()
+            } else {
+                startWorkout()
+            }
             return
         }
         capture = PoseCapture()
@@ -146,7 +191,7 @@ final class WatchWorkoutModel {
     }
 
     func cancelCalibration() {
-        guard screen == .calibration, !busy else { return }
+        guard screen == .calibration, !busy, run == nil else { return }
         stopCapture()
         returnHome()
     }
@@ -166,8 +211,10 @@ final class WatchWorkoutModel {
             bottom = pose
             calibrationStep = .raised
         case .raised:
-            guard let bottom, let calibration = CurlCalibration(bottom: bottom, top: pose) else {
-                workoutNotice = "Move through a larger curl arc and capture the raised position again."
+            guard let bottom, let calibration = MovementCalibration(exercise: exercise, bottom: bottom, top: pose) else {
+                workoutNotice = exercise == .bicepCurl
+                    ? "Move through a larger curl arc and capture the raised position again."
+                    : "Capture a clear sideways raise with a steady wrist. Try the raised pose again."
                 return
             }
             self.calibration = calibration
@@ -191,7 +238,7 @@ final class WatchWorkoutModel {
                     workoutNotice = "Apple Health couldn’t start. Keep MoveMatch open for motion tracking."
                 }
             }
-            run = WorkoutRun(startedAt: date, uptime: start, targetReps: goal)
+            run = WorkoutRun(startedAt: date, uptime: start, blocks: preparedBlocks, routineName: preparedRoutineName)
             screen = .live
             busy = false
             startTicker()
@@ -200,15 +247,18 @@ final class WatchWorkoutModel {
     }
 
     #if DEBUG && targetEnvironment(simulator)
-    func startDemo() {
+    func startDemo(shortRestDemo: Bool = false) {
         guard screen == .home, !busy else { return }
         stopCapture()
         resetMetrics()
         workoutNotice = nil
         simulated = true
         useHealth = false
-        calibration = CurlCalibration(bottom: .init(1, 0, 0), top: .init(cos(.pi * 0.6), sin(.pi * 0.6), 0))
-        run = WorkoutRun(startedAt: .now, uptime: uptime, targetReps: goal)
+        calibration = MovementCalibration(exercise: .bicepCurl, bottom: .init(1, 0, 0),
+                                          top: .init(cos(.pi * 0.6), sin(.pi * 0.6), 0))
+        var demo = shortRestDemo ? WorkoutBlock(sets: 2, reps: 1, restSeconds: 5) : manualBlock
+        demo.exercise = .bicepCurl
+        run = WorkoutRun(startedAt: .now, uptime: uptime, blocks: [demo])
         screen = .live
         startTicker()
         beginTracking()
@@ -227,6 +277,39 @@ final class WatchWorkoutModel {
             health.resume()
         } else {
             run?.resume(at: uptime)
+            beginTracking()
+        }
+    }
+
+    func correctReps(by change: Int) {
+        let previous = setPhase
+        let reachedGoal = run?.adjustReps(by: change, at: uptime) == true
+        if status == .running, previous != .lifting, setPhase == .lifting {
+            beginTracking()
+        }
+        didChangeReps(reachedGoal: reachedGoal, previous: previous)
+    }
+
+    func skipRest() {
+        run?.skipRest()
+        updateTimers()
+        publish(force: true)
+    }
+
+    func extendRest() {
+        run?.extendRest(at: uptime)
+        updateTimers()
+        publish(force: true)
+    }
+
+    func beginNextSet() {
+        guard setPhase == .ready, status == .running else { return }
+        run?.beginNextSet()
+        analyzer = nil
+        if setPhase == .preparing {
+            showCalibration()
+            publish(force: true)
+        } else {
             beginTracking()
         }
     }
@@ -267,7 +350,9 @@ final class WatchWorkoutModel {
 
     func refreshConnection() {
         if archive == nil { loadArchive() }
+        loadRoutines()
         transport.refresh()
+        syncRoutines()
         queuePending()
         publish(force: true)
     }
@@ -288,6 +373,7 @@ final class WatchWorkoutModel {
 
     func handleBackgroundDelivery() async {
         await transport.finishBackgroundDelivery()
+        syncRoutines()
     }
 
     func recoverWorkout() async {
@@ -316,6 +402,8 @@ final class WatchWorkoutModel {
     private func resetMetrics() {
         ticker?.cancel()
         elapsed = 0
+        restRemaining = 0
+        analyzer = nil
         heartRate = nil
         receivedHeartRate = .init()
         summary = nil
@@ -341,8 +429,15 @@ final class WatchWorkoutModel {
                 if abs(progress - poseProgress) > 0.04 || progress == 0 { poseProgress = progress }
             case .captured(let pose): acceptPose(pose)
             }
-        } else if status == .running, detector?.ingest(sample) == true {
-            if run?.recordRep() == true, !simulated { WKInterfaceDevice.current().play(.success) }
+        } else if status == .running, setPhase == .lifting {
+            let counted = detector?.ingest(sample) == true
+            if analyzer?.ingest(time: sample.time, progress: detector?.progress, counted: counted) == true {
+                run?.updateMovementAnalysis(analyzer?.summary)
+            }
+            if counted {
+                let reachedGoal = run?.recordRep(at: uptime) == true
+                didChangeReps(reachedGoal: reachedGoal, previous: .lifting)
+            }
         }
 
         #if DEBUG
@@ -350,9 +445,20 @@ final class WatchWorkoutModel {
             lastDebugUpdate = sample.time
             debugSample = sample
             debugProgress = detector?.progress
-            debugPhase = detector?.phase
+            debugPhase = detector?.phaseDescription
         }
         #endif
+    }
+
+    private func didChangeReps(reachedGoal: Bool, previous: SetPhase?) {
+        if reachedGoal, !simulated { WKInterfaceDevice.current().play(.success) }
+        if previous == .lifting, setPhase != .lifting {
+            motion.stop()
+            detector = nil
+            analyzer?.discardCandidate()
+        }
+        updateTimers()
+        if previous != setPhase || reachedGoal { publish(force: true) }
     }
 
     private func motionFailed(_ error: Error) {
@@ -362,17 +468,24 @@ final class WatchWorkoutModel {
     }
 
     private func beginTracking() {
-        if let calibration { detector = CurlDetector(calibration: calibration, tuning: tuning) }
-        do { try startMotion() }
-        catch { motionFailed(error) }
+        if setPhase == .lifting, let calibration {
+            detector = calibration.detector(curlTuning: tuning)
+            if includeMotionInsights, analyzer == nil {
+                analyzer = MovementAnalyzer(topThreshold: exercise == .bicepCurl ? tuning.topThreshold : 0.80)
+            }
+            do { try startMotion() }
+            catch { motionFailed(error) }
+        }
+        updateTimers()
         publish(force: true)
     }
 
     private func setPaused() {
         run?.pause(at: uptime)
-        motion.stop()
+        stopCapture()
         detector = nil
-        elapsed = run?.elapsed(at: uptime) ?? elapsed
+        analyzer?.discardCandidate()
+        updateTimers()
         publish(force: true)
     }
 
@@ -401,8 +514,9 @@ final class WatchWorkoutModel {
     private func beginFinish(interrupted: Bool) -> Bool {
         guard status == .running || status == .paused else { return false }
         run?.finish(at: .now, uptime: uptime, interrupted: interrupted)
-        motion.stop()
-        elapsed = run?.elapsed(at: uptime) ?? elapsed
+        stopCapture()
+        screen = .live
+        updateTimers()
         publish(force: true)
         return true
     }
@@ -424,11 +538,19 @@ final class WatchWorkoutModel {
         ticker = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                guard let self, let run else { return }
-                elapsed = run.elapsed(at: uptime)
-                publish()
+                guard let self, run != nil else { return }
+                let restEnded = run?.tick(at: uptime) == true
+                if restEnded, !simulated { WKInterfaceDevice.current().play(.notification) }
+                updateTimers()
+                publish(force: restEnded)
             }
         }
+    }
+
+    private func updateTimers() {
+        let now = uptime
+        elapsed = run?.elapsed(at: now) ?? elapsed
+        restRemaining = run?.remainingRest(at: now) ?? 0
     }
 
     private func publish(force: Bool = false) {
@@ -457,9 +579,48 @@ final class WatchWorkoutModel {
         }
     }
 
+    private func loadRoutines() {
+        guard routineLibrary == nil else { return }
+        do {
+            routineLibrary = try RoutineLibrary(file: ArchiveLocation.routines())
+            routineNotice = nil
+        } catch {
+            routineNotice = "Downloaded routines couldn’t open. Quick Workout is available."
+        }
+    }
+
+    private func receiveRoutines(_ catalog: RoutineCatalog) {
+        guard catalog.isValid, catalog.updatedAt > (pendingCatalog?.updatedAt ?? .distantPast) else {
+            syncRoutines()
+            return
+        }
+        pendingCatalog = catalog
+        syncRoutines()
+    }
+
+    private func syncRoutines() {
+        loadRoutines()
+        guard routineLibrary != nil else { return }
+        if let pendingCatalog {
+            do {
+                try routineLibrary?.receive(pendingCatalog)
+                self.pendingCatalog = nil
+                routineNotice = nil
+                if selectedRoutine == nil { selectedRoutineID = nil }
+            } catch {
+                routineNotice = "Couldn’t save the downloaded routines. MoveMatch will retry."
+                return
+            }
+        }
+        if let revision = routineLibrary?.catalog.updatedAt, revision != .distantPast {
+            transport.acknowledgeRoutines(revision)
+        }
+    }
+
     private func linkChanged() {
         guard connection != transport.link else { return }
         connection = transport.link
+        syncRoutines()
         queuePending()
         publish(force: true)
     }
