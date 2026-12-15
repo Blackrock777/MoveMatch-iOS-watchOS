@@ -13,6 +13,7 @@ public struct WorkoutRun: Sendable {
     public private(set) var endedAt: Date?
     private var setIndex = 0
     private var pastSets: [RecordedWorkoutSet] = []
+    private var sensorReps = 0
     private var celebratedGoal = false
     private var movementAnalysis: MovementAnalysisSummary?
     private var restDeadline: TimeInterval?
@@ -55,7 +56,8 @@ public struct WorkoutRun: Sendable {
 
     /// True only on the first goal crossing in each set, for haptic feedback.
     public mutating func recordRep(at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
-        guard status == .running, phase == .lifting else { return false }
+        guard status == .running, phase == .lifting, exercise.usesMotion else { return false }
+        sensorReps += 1
         return adjustReps(by: 1, at: uptime)
     }
 
@@ -103,9 +105,10 @@ public struct WorkoutRun: Sendable {
     public mutating func beginNextSet() {
         guard status == .running, phase == .ready, let nextExercise else { return }
         pastSets.append(currentSet)
-        phase = exercise == nextExercise ? .lifting : .preparing
+        phase = exercise == nextExercise || !nextExercise.usesMotion ? .lifting : .preparing
         setIndex += 1
         reps = 0
+        sensorReps = 0
         celebratedGoal = false
         movementAnalysis = nil
     }
@@ -173,7 +176,8 @@ public struct WorkoutRun: Sendable {
     }
 
     private var currentSet: RecordedWorkoutSet {
-        .init(position: setPosition, exercise: exercise, targetReps: targetReps, reps: reps, movementAnalysis: movementAnalysis)
+        .init(position: setPosition, exercise: exercise, targetReps: targetReps, reps: reps,
+              movementAnalysis: movementAnalysis, sensorReps: exercise.usesMotion ? sensorReps : nil)
     }
 
     private mutating func clearRest() {

@@ -1,6 +1,6 @@
 # Future exercise recognition
 
-The current release uses manual exercise selection and two rule-based detectors. There is no trained classifier in this project. A classifier is useful only if it can distinguish movements on previously unseen people and devices.
+The current release uses manual exercise selection and exercise-specific rules. There is no trained classifier in this project. A classifier is useful only if it can distinguish movements on previously unseen people and devices.
 
 ## What to validate first
 
@@ -8,7 +8,7 @@ The current release uses manual exercise selection and two rule-based detectors.
 | --- | --- | --- |
 | Bicep curl | A repeatable rotation relative to gravity for upright curls with a steady wrist | Count accuracy across grip, wrist, pace and strap fit. Include partial curls and routine transitions. |
 | Lateral raise | A calibrated sideways wrist tilt plus gyroscope direction and distance | Compare with forward raises, reaching sideways and wrist turns. Validate seated and standing cases separately. |
-| Tricep extension | Some overhead extensions rotate the forearm substantially. Kickbacks use a different starting pose and path. | Pick a single named variant first. Compare with presses, curls and adjusting equipment. Capture the full return before deciding on a detector. |
+| Overhead triceps extension | Some overhead extensions rotate the forearm substantially. Kickbacks use a different starting pose and path. | Validate this as a separate movement from the existing experimental kickback. Compare with presses, curls and adjusting equipment. Capture the full return before deciding on a detector. |
 | Shoulder press | A press can involve vertical translation with little wrist tilt. Acceleration changes around reversal and may resemble other reaching motions. | Try one press variant under observation. Check whether a repeatable wrist signal separates it from overhead extensions and unrelated reaching across users. |
 
 A Watch’s orientation and acceleration describe the wrist. They cannot directly observe the range or load at a joint. [Apple’s Core Motion guide](https://developer.apple.com/documentation/coremotion/getting-processed-device-motion-data)

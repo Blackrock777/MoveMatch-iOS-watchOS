@@ -4,7 +4,8 @@ MoveMatch is a native iPhone and Apple Watch gym assistant for Apple Developer A
 
 ## Features
 
-- Select **Bicep Curl** or **Lateral Raise (Experimental)** on Watch. Capture two exercise-specific poses before you start. The original curl detector is still used for curls.
+- Choose Bicep Curl, Lateral Raise, Front Raise, Triceps Kickback or Bodyweight Squat on Watch. The raises and kickback are experimental. Squats use manual rep logging.
+- Open **Today → Exercise Guide** for original offline demonstrations with playback, pose controls and written cues. Open a synced set’s **Compare Rep Count** to compare raw Watch detections with an independent hand tally. [Exercise testing guide](Docs/EXERCISE-VALIDATION.md)
 - Configure sets, reps and rest for a quick workout. The Watch gives a goal haptic, starts rest between sets, and gives a different haptic when the timer expires. Skip rest, add 15 seconds, or start the next set when ready.
 - Correct the current count with the minus and plus controls. If you correct a just-finished set below its goal, tracking resumes for that set. The last set keeps counting until you finish.
 - Build and reorder routines on iPhone. The Watch keeps its last downloaded library and copies the selected routine before starting. If the exercise changes, it asks for the new calibration before tracking.
@@ -63,13 +64,12 @@ The Watch owns the workout. It writes the completed summary and pending delivery
 
 ## Validation and limitations
 
-- Xcode 27.3 built the iPhone and Watch simulator targets and the signed device Debug bundle. All 36 tests passed on macOS and an iOS 27.2 simulator. A Watch simulator smoke test counted a synthetic set, started rest and reached **Begin Set 2**.
-- The bicep curl algorithm is preserved and covered by its original synthetic tests. Real-world curl accuracy still needs confirmation. Lateral raises and Motion Insights remain experimental until measured on physical hardware.
+- The bicep curl algorithm is preserved and covered by its original synthetic tests. Real-world curl accuracy still needs confirmation. Lateral raises, front raises, kickbacks and Motion Insights remain experimental until measured on physical hardware.
 - The Watch senses one wrist. Grip rotation, loose fit, torso movement and exercises with similar wrist trajectories can cause missed or extra counts. Motion Insights describe wrist motion relative to your calibration.
 - Allow Apple Health workout writing for Watch background runtime. A motion-only workout pauses when the app is backgrounded. An interrupted app process can lose an in-progress set. Finished local workouts and downloaded routines survive relaunch.
 - Live updates can be delayed or temporarily unavailable. The phone shows the last accepted snapshot while waiting. Queued workout delivery requires an actual paired device test. Update both apps together to exchange the new exercise and set data.
 - Progress groups sessions by their local completion date. Exercise filters count that exercise’s repetitions. Frequency and duration describe full sessions that contained the selected exercise.
-- Tricep extensions and shoulder presses are candidates for future validation. Automatic exercise classification is a separate research milestone. [Machine learning roadmap](Docs/ML-ROADMAP.md)
+- Overhead triceps extensions and shoulder presses are candidates for future validation. Automatic exercise classification is a separate research milestone. [Machine learning roadmap](Docs/ML-ROADMAP.md)
 
 ## Inspiration
 

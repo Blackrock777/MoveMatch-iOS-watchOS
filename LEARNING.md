@@ -28,6 +28,8 @@ An accelerometer measures linear acceleration. The raw signal includes gravity. 
 
 **Lateral Raise (Experimental)** calibrates an arm-down pose and a sideways raise with a steady wrist. The detector checks a narrower calibration angle, waits for a stable crest and integrates angular velocity in both directions along the learned plane. This combination rejects several synthetic half raises and inconsistent traces. Similar wrist rotations can still imitate either exercise. The sensor observes the Watch’s motion, so calibration cannot isolate the shoulder or elbow.
 
+The arm-arc detector also handles **Front Raise** and **Triceps Kickback** with separately tuned starting ranges, crest thresholds and steadiness checks. **Bodyweight Squat** uses manual logging and skips wrist calibration. The iPhone exercise guide draws original poses from joint positions. Workout summaries store raw sensor counts separately from the logged counts so corrections cannot hide a count difference. [Physical validation steps](Docs/EXERCISE-VALIDATION.md)
+
 ## From reps to sets
 
 A `WorkoutBlock` gives one exercise, set count, rep target and rest duration. `WorkoutRun` turns those blocks into an ordered series. On an intermediate goal the Watch stops sampling and starts rest. Rest expiry makes the next set ready, and pressing the button begins it. Exercise changes require calibration again. Manual corrections below an auto-completed goal reopen that set. Haptics for the same set goal occur once.

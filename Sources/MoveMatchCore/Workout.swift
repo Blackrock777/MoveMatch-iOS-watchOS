@@ -1,17 +1,29 @@
 import Foundation
 
 public enum Exercise: String, CaseIterable, Codable, Sendable {
-    case bicepCurl, lateralRaise
+    case bicepCurl, lateralRaise, frontRaise, tricepsKickback, bodyweightSquat
 
     public var name: String {
         switch self {
         case .bicepCurl: "Bicep Curl"
         case .lateralRaise: "Lateral Raise"
+        case .frontRaise: "Front Raise"
+        case .tricepsKickback: "Triceps Kickback"
+        case .bodyweightSquat: "Bodyweight Squat"
         }
     }
 
-    public var isExperimental: Bool { self == .lateralRaise }
-    public var selectionTitle: String { isExperimental ? "\(name) (Experimental)" : name }
+    public var usesMotion: Bool { self != .bodyweightSquat }
+    public var isExperimental: Bool { usesMotion && self != .bicepCurl }
+
+    public var trackingLabel: String {
+        if isExperimental { return "Experimental" }
+        return usesMotion ? "Watch counting" : "Manual reps"
+    }
+
+    public var selectionTitle: String {
+        self == .bicepCurl ? name : "\(name) (\(trackingLabel))"
+    }
 }
 
 public enum WorkoutStatus: String, Codable, Sendable {

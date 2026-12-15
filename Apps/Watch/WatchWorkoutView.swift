@@ -6,6 +6,7 @@ struct WatchWorkoutView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var confirmFinish = false
+    @State private var showGuide = false
     #if DEBUG
     @State private var showDiagnostics = false
     #endif
@@ -68,6 +69,18 @@ struct WatchWorkoutView: View {
             Button("Finish Workout") { model.finish() }
             Button("Keep Going", role: .cancel) {}
         }
+        .sheet(isPresented: $showGuide) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(model.exercise.name).font(.headline)
+                    Text(model.exercise.guide.setup)
+                    Text(model.exercise.guide.movement)
+                    Text(model.exercise.guide.finish)
+                }
+                .font(.footnote)
+                .padding()
+            }
+        }
         #if DEBUG
         .sheet(isPresented: $showDiagnostics) {
             WatchDiagnostics(model: model)
@@ -105,13 +118,17 @@ struct WatchWorkoutView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(model.busy)
             if model.busy { ProgressView("Preparing…") }
-            Toggle("Motion Insights", isOn: $model.includeMotionInsights)
-                .font(.footnote)
-                .accessibilityHint("Experimental wrist motion summaries")
+            Button("How to", systemImage: "book") { showGuide = true }
                 .disabled(model.busy)
-            if model.includeMotionInsights {
-                Text("Experimental · Reports wrist range and tempo.")
-                    .font(.caption2).foregroundStyle(.secondary)
+            if model.exercise.usesMotion || model.selectedRoutine?.blocks.contains(where: { $0.exercise.usesMotion }) == true {
+                Toggle("Motion Insights", isOn: $model.includeMotionInsights)
+                    .font(.footnote)
+                    .accessibilityHint("Experimental wrist motion summaries")
+                    .disabled(model.busy)
+                if model.includeMotionInsights {
+                    Text("Experimental · Reports wrist range and tempo.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
             }
             Label(model.connection.title, systemImage: model.connection.icon)
                 .font(.footnote)
@@ -180,6 +197,15 @@ struct WatchWorkoutView: View {
                     .frame(width: typeSize.isAccessibilitySize ? 154 : 124)
                     .padding(.vertical, 4)
                     .frame(maxWidth: .infinity)
+                if !model.exercise.usesMotion, model.status == .running {
+                    HStack {
+                        Button("Subtract one rep", systemImage: "minus.circle") { model.correctReps(by: -1) }
+                            .labelStyle(.iconOnly)
+                            .disabled(model.reps == 0)
+                        Button("Add Rep", systemImage: "plus") { model.correctReps(by: 1) }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
                 if model.setCount > 1 {
                     Text("Set \(model.setPosition) of \(model.setCount)").font(.caption)
                 }
@@ -201,7 +227,7 @@ struct WatchWorkoutView: View {
                     Button("Pause", systemImage: "pause.fill") { model.pause() }
                 }
                 Button("Finish", systemImage: "stop.fill") { confirmFinish = true }
-                if model.status == .running {
+                if model.status == .running, model.exercise.usesMotion || model.setPhase != .lifting {
                     HStack(spacing: 12) {
                         Button("Subtract one rep", systemImage: "minus.circle") { model.correctReps(by: -1) }
                             .disabled(model.reps == 0)
