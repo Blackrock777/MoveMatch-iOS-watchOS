@@ -18,7 +18,7 @@ public struct FrontRaiseDetector: Sendable {
     }
 
     private enum Phase: Sendable {
-        case seekingStart, ready, raising(Rise), returning(Return)
+        case seekingStart, ready, raising(Rise), returning(Descent)
     }
 
     private let calibration: ArmArcCalibration
