@@ -139,7 +139,7 @@ struct PhoneRootView: View {
                   systemImage: isFresh ? "waveform.path" : "clock")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(isFresh ? Color.accentColor : .secondary)
-            if !isFresh, let received = model.lastReceived {
+            if (!isFresh || model.link != .reachable), let received = model.lastReceived {
                 Text("Last update received at \(received.formatted(date: .omitted, time: .standard))")
                     .font(.footnote)
                     .foregroundStyle(.secondary)

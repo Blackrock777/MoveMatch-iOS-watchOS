@@ -14,6 +14,7 @@ settings:
     GENERATE_INFOPLIST_FILE: YES
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     MOVEMATCH_BUNDLE_ID: com.kapiljeswani.movematch
+    MOVEMATCH_PRIVACY_POLICY_URL: ""
 packages:
   MoveMatchCore:
     path: .
@@ -30,7 +31,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(MOVEMATCH_BUNDLE_ID)
         TARGETED_DEVICE_FAMILY: "1"
-        INFOPLIST_KEY_CFBundleDisplayName: MoveMatch
+        INFOPLIST_FILE: Config/Phone-Info.plist
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
   MoveMatchWatch:
     type: application

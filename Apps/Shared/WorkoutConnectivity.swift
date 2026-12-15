@@ -37,6 +37,7 @@ final class WorkoutConnectivity: NSObject {
     private let logger = Logger(subsystem: "MoveMatch", category: "Connectivity")
     private var recentAttempts: [UUID: TimeInterval] = [:]
     private var lastContext: WorkoutSnapshot?
+    private var lastContextTime: TimeInterval = 0
     private var started = false
     private(set) var link: WatchLink = .connecting
     var onLink: (() -> Void)?
@@ -77,10 +78,14 @@ final class WorkoutConnectivity: NSObject {
         guard let session, session.activationState == .activated,
               let data = try? JSONEncoder().encode(snapshot) else { return }
         let payload = [Key.snapshot: data]
-        if snapshot != lastContext {
+        let now = ProcessInfo.processInfo.systemUptime
+        let changed = lastContext?.id != snapshot.id || lastContext?.state != snapshot.state
+            || lastContext?.reps != snapshot.reps
+        if changed || (!snapshot.state.isTerminal && now - lastContextTime >= 5) {
             do {
                 try session.updateApplicationContext(payload)
                 lastContext = snapshot
+                lastContextTime = now
             } catch {
                 logger.debug("Latest workout context is temporarily unavailable.")
             }
