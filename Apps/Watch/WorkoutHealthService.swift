@@ -31,7 +31,7 @@ final class WorkoutHealthService: NSObject {
 
     private(set) var metrics = Metrics()
     var onMetrics: ((Metrics) -> Void)?
-    var onState: ((HKWorkoutSessionState) -> Void)?
+    var onState: ((HKWorkoutSessionState, HKWorkoutSessionState) -> Void)?
     var onFinish: ((Metrics, Error?) -> Void)?
     var onFailure: ((Error) -> Void)?
 
@@ -92,7 +92,8 @@ final class WorkoutHealthService: NSObject {
         // The current version intentionally has no on-disk active-run checkpoint.
         // End only a recovered MoveMatch session, so it cannot keep recording invisibly.
         guard session == nil, HKHealthStore.isHealthDataAvailable(),
-              let recovered = try? await store.recoverActiveWorkoutSession() else { return false }
+              let recovered = try? await store.recoverActiveWorkoutSession(),
+              session == nil else { return false }
         recovered.end()
         recovered.associatedWorkoutBuilder().discardWorkout()
         return true
@@ -164,12 +165,12 @@ extension WorkoutHealthService: HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDe
         DispatchQueue.main.async { [weak self] in
             guard let self, self.session === workoutSession else { return }
             if toState == .stopped {
-                if !requestedStop { onState?(.stopped) }
+                if !requestedStop { onState?(.stopped, fromState) }
                 finalize(at: date)
             } else if toState == .ended {
                 failed(Failure.unexpectedEnd)
             } else {
-                onState?(toState)
+                onState?(toState, fromState)
             }
         }
     }

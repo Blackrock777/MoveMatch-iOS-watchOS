@@ -19,7 +19,7 @@ enum WatchLink: Equatable {
     var icon: String {
         switch self {
         case .reachable: "applewatch.radiowaves.left.and.right"
-        case .connecting: "arrow.trianglehead.clockwise"
+        case .connecting: "arrow.clockwise"
         default: "applewatch.slash"
         }
     }

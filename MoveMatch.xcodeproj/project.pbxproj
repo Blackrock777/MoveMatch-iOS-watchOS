@@ -27,6 +27,7 @@
 		CB40E5920FD116CC894BDC35 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1D44FF854CF9117DBF1ABE4E /* PrivacyInfo.xcprivacy */; };
 		D34FA3D428E2495C236717DA /* WorkoutViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CC1946D96F58E03172E8D88 /* WorkoutViews.swift */; };
 		EEE30265E8BBB7D84D60F7E5 /* MotionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD36465E6A483E686DE905C2 /* MotionService.swift */; };
+		FB379BB0189F51DE0132F509 /* PrivacyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 590631125DADF23F1B7C34CF /* PrivacyView.swift */; };
 		FC5BB73FD988955281140487 /* PhoneWorkoutModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9586876A2ED314571B9C3D4F /* PhoneWorkoutModel.swift */; };
 /* End PBXBuildFile section */
 
@@ -59,6 +60,7 @@
 		1516AE1B343F9D39162207F8 /* MoveMatch-iOS-watchOS */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "MoveMatch-iOS-watchOS"; path = .; sourceTree = SOURCE_ROOT; };
 		1D157ACBF8519B2C86E889D7 /* WatchWorkoutModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWorkoutModel.swift; sourceTree = "<group>"; };
 		1D44FF854CF9117DBF1ABE4E /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		590631125DADF23F1B7C34CF /* PrivacyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyView.swift; sourceTree = "<group>"; };
 		606F9E4CA31160AFED871A2D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		830E7FC6541BB74814A8B9EE /* PhoneRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneRootView.swift; sourceTree = "<group>"; };
 		8CC1946D96F58E03172E8D88 /* WorkoutViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutViews.swift; sourceTree = "<group>"; };
@@ -110,6 +112,7 @@
 				D7D64AF7480B42DA22BF5E84 /* MoveMatchApp.swift */,
 				830E7FC6541BB74814A8B9EE /* PhoneRootView.swift */,
 				9586876A2ED314571B9C3D4F /* PhoneWorkoutModel.swift */,
+				590631125DADF23F1B7C34CF /* PrivacyView.swift */,
 			);
 			name = iOS;
 			path = Apps/iOS;
@@ -293,6 +296,7 @@
 				BACE559D3F0C924A2AFE6A78 /* MoveMatchApp.swift in Sources */,
 				7F60A68B3A4C85893F099056 /* PhoneRootView.swift in Sources */,
 				FC5BB73FD988955281140487 /* PhoneWorkoutModel.swift in Sources */,
+				FB379BB0189F51DE0132F509 /* PrivacyView.swift in Sources */,
 				856EF4F0C0D8CFB73E38D2CF /* WorkoutConnectivity.swift in Sources */,
 				D34FA3D428E2495C236717DA /* WorkoutViews.swift in Sources */,
 			);

@@ -87,7 +87,7 @@ final class WatchWorkoutModel {
             self?.receivedHeartRate = metrics
             self?.heartRate = metrics.heartRate
         }
-        health.onState = { [weak self] state in self?.healthStateChanged(state) }
+        health.onState = { [weak self] state, previous in self?.healthStateChanged(state, from: previous) }
         health.onFinish = { [weak self] metrics, error in self?.complete(with: metrics, error: error) }
         health.onFailure = { [weak self] error in self?.healthFailed(error) }
         transport.start()
@@ -201,6 +201,7 @@ final class WatchWorkoutModel {
 
     #if DEBUG && targetEnvironment(simulator)
     func startDemo() {
+        guard screen == .home, !busy else { return }
         stopCapture()
         resetMetrics()
         workoutNotice = nil
@@ -375,12 +376,12 @@ final class WatchWorkoutModel {
         publish(force: true)
     }
 
-    private func healthStateChanged(_ state: HKWorkoutSessionState) {
+    private func healthStateChanged(_ state: HKWorkoutSessionState, from previous: HKWorkoutSessionState) {
         switch state {
         case .paused:
             if status == .running { setPaused() }
         case .running:
-            if status == .paused {
+            if status == .paused, previous == .paused {
                 run?.resume(at: uptime)
                 beginTracking()
             }

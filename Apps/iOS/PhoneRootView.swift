@@ -6,6 +6,7 @@ struct PhoneRootView: View {
     private enum SectionTab { case dashboard, live, history }
     let model: PhoneWorkoutModel
     @State private var tab = SectionTab.dashboard
+    @State private var showPrivacy = false
 
     var body: some View {
         TabView(selection: $tab) {
@@ -81,6 +82,11 @@ struct PhoneRootView: View {
             .frame(maxWidth: .infinity)
         }
         .navigationTitle("MoveMatch")
+        .toolbar {
+            Button("Privacy", systemImage: "lock.shield") { showPrivacy = true }
+                .labelStyle(.iconOnly)
+        }
+        .sheet(isPresented: $showPrivacy) { PrivacyView() }
     }
 
     private var connectionCard: some View {

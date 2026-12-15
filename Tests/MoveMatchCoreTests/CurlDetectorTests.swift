@@ -1,0 +1,177 @@
+import MoveMatchCore
+import XCTest
+
+final class CurlDetectorTests: XCTestCase {
+    private let arc = Double.pi * 0.6
+
+    func testCountsFullRepetitionsAt25And50HertzInRotatedWatchCoordinates() throws {
+        for rate in [25.0, 50.0] {
+            var trace = try Trace(rate: rate, rotated: true)
+            trace.rep()
+            trace.rep()
+            trace.rep()
+            XCTAssertEqual(trace.count, 3, "Sample rate \(rate)")
+        }
+    }
+
+    func testRejectsIncompleteMovementsAndRecovers() throws {
+        var trace = try Trace()
+        trace.hold(0, for: 0.4)
+        trace.move(to: 0.58, over: 0.9)
+        trace.hold(0.58, for: 0.4)
+        trace.move(to: 0, over: 0.9)
+        trace.hold(0, for: 0.3)
+        trace.move(to: 1, over: 0.9)
+        trace.hold(1, for: 0.3)
+        trace.move(to: 0.4, over: 0.9)
+        trace.hold(0.4, for: 0.3)
+        XCTAssertEqual(trace.count, 0)
+        trace.move(to: 0, over: 0.6)
+        trace.hold(0, for: 0.4)
+        XCTAssertEqual(trace.count, 1)
+    }
+
+    func testRejectsOffPlaneAndOppositeDirectionMovements() throws {
+        var trace = try Trace()
+        trace.hold(0, for: 0.4)
+        trace.move(to: -1, over: 0.8)
+        trace.move(to: 0, over: 0.8)
+        trace.hold(0, for: 0.3)
+        trace.move(to: 1, over: 0.8, offPlane: 0.85)
+        trace.move(to: 0, over: 0.8, offPlane: 0.85)
+        trace.hold(0, for: 0.4)
+        XCTAssertEqual(trace.count, 0)
+        trace.rep()
+        XCTAssertEqual(trace.count, 1)
+    }
+
+    func testNoiseAndThresholdBounceDoNotDoubleCount() throws {
+        var trace = try Trace()
+        trace.noise = 0.045
+        trace.hold(0.13, for: 1.4)
+        XCTAssertEqual(trace.count, 0)
+        trace.hold(0, for: 0.4)
+        trace.move(to: 1, over: 0.9)
+        for _ in 0..<4 {
+            trace.move(to: 0.66, over: 0.2)
+            trace.move(to: 0.91, over: 0.2)
+        }
+        trace.move(to: 0, over: 0.9)
+        trace.hold(0, for: 0.6)
+        trace.hold(0.17, for: 0.5)
+        trace.hold(0, for: 0.6)
+        XCTAssertEqual(trace.count, 1)
+    }
+
+    func testRejectsFastAndTimedOutCandidates() throws {
+        var trace = try Trace()
+        trace.hold(0, for: 0.4)
+        trace.move(to: 1, over: 0.05)
+        trace.hold(1, for: 0.12)
+        trace.move(to: 0, over: 0.05)
+        trace.hold(0, for: 0.5)
+        XCTAssertEqual(trace.count, 0)
+        trace.move(to: 1, over: 0.8)
+        trace.hold(1, for: 8.2)
+        trace.move(to: 0, over: 0.8)
+        trace.hold(0, for: 0.5)
+        XCTAssertEqual(trace.count, 0)
+        trace.rep()
+        XCTAssertEqual(trace.count, 1)
+    }
+
+    func testTimestampGapDisarmsAnUnfinishedRep() throws {
+        var trace = try Trace()
+        trace.hold(0, for: 0.4)
+        trace.move(to: 1, over: 0.8)
+        trace.hold(1, for: 0.2)
+        trace.time += 0.5
+        trace.move(to: 0, over: 0.8)
+        trace.hold(0, for: 0.5)
+        XCTAssertEqual(trace.count, 0)
+        trace.rep()
+        XCTAssertEqual(trace.count, 1)
+    }
+
+    func testRepeatedAndOutOfOrderTimestampsAreIgnored() throws {
+        var trace = try Trace()
+        trace.hold(0, for: 0.4)
+        let sample = MotionSample(time: trace.time - 1, gravity: .init(cos(arc), sin(arc), 0))
+        for _ in 0..<20 {
+            XCTAssertFalse(trace.detector.ingest(sample))
+        }
+        XCTAssertEqual(trace.detector.phase, .bottom)
+        trace.rep()
+        XCTAssertEqual(trace.count, 1)
+    }
+
+    func testCalibrationRejectsSmallAndAmbiguousArcs() throws {
+        let bottom = Vector3(1, 0, 0)
+        XCTAssertNil(CurlCalibration(bottom: bottom, top: .init(0.99, 0.05, 0)))
+        XCTAssertNil(CurlCalibration(bottom: bottom, top: .init(-1, 0, 0)))
+        XCTAssertNil(CurlCalibration(bottom: .zero, top: .init(0, 1, 0)))
+        let calibration = try XCTUnwrap(CurlCalibration(bottom: bottom, top: .init(0, 1, 0)))
+        XCTAssertEqual(calibration.rangeDegrees, 90, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(calibration.measurement(gravity: .init(0, 1, 0))).progress, 1, accuracy: 0.01)
+    }
+
+    func testPoseCaptureRequiresContinuousStillness() {
+        var capture = PoseCapture()
+        let gravity = Vector3(0, 1, 0)
+        for tick in 0..<12 {
+            _ = capture.ingest(.init(time: Double(tick) / 25, gravity: gravity))
+        }
+        XCTAssertEqual(capture.ingest(.init(time: 0.48, gravity: gravity, rotation: .init(0, 0, 1))), .collecting(0))
+        for tick in 13..<32 {
+            if case .captured = capture.ingest(.init(time: Double(tick) / 25, gravity: gravity)) {
+                XCTFail("Captured too early after motion")
+            }
+        }
+        XCTAssertEqual(capture.ingest(.init(time: 1.28, gravity: gravity)), .captured(gravity))
+    }
+}
+
+private struct Trace {
+    private let rate: Double
+    private let rotated: Bool
+    var detector: CurlDetector
+    var count = 0
+    var time: TimeInterval = 0
+    var noise = 0.0
+    private var value = 0.0
+
+    init(rate: Double = 40, rotated: Bool = false) throws {
+        self.rate = rate
+        self.rotated = rotated
+        let bottom = rotated ? Vector3(0, 0, 1) : Vector3(1, 0, 0)
+        let top = rotated ? Vector3(0, sin(.pi * 0.6), cos(.pi * 0.6))
+                          : Vector3(cos(.pi * 0.6), sin(.pi * 0.6), 0)
+        detector = CurlDetector(calibration: try XCTUnwrap(CurlCalibration(bottom: bottom, top: top)))
+    }
+
+    mutating func rep() {
+        hold(0, for: 0.32)
+        move(to: 1, over: 0.9)
+        hold(1, for: 0.17)
+        move(to: 0, over: 0.9)
+        hold(0, for: 0.3)
+    }
+
+    mutating func hold(_ target: Double, for duration: TimeInterval) {
+        value = target
+        move(to: target, over: duration)
+    }
+
+    mutating func move(to end: Double, over duration: TimeInterval, offPlane: Double = 0) {
+        let steps = max(1, Int((duration * rate).rounded()))
+        for step in 1...steps {
+            time += 1 / rate
+            let progress = value + (end - value) * Double(step) / Double(steps)
+            let angle = (progress + noise * sin(time * 154)) * .pi * 0.6
+            let gravity = rotated ? Vector3(offPlane, sin(angle), cos(angle))
+                                  : Vector3(cos(angle), sin(angle), offPlane)
+            if detector.ingest(.init(time: time, gravity: gravity)) { count += 1 }
+        }
+        value = end
+    }
+}

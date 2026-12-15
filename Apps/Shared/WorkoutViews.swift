@@ -53,6 +53,7 @@ struct WorkoutMetric: View {
     let title: String
     let value: String
     let symbol: String
+    var sensitive = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -62,6 +63,7 @@ struct WorkoutMetric: View {
             Text(value)
                 .font(.body.weight(.semibold))
                 .monospacedDigit()
+                .privacySensitive(sensitive)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)

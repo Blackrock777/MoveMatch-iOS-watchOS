@@ -42,6 +42,20 @@ struct WatchWorkoutView: View {
             if phase == .active { model.refreshConnection() }
             if phase == .background { model.enteredBackground() }
         }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(45)) } catch { return }
+                model.refreshConnection()
+            }
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        .onAppear {
+            if ProcessInfo.processInfo.arguments.contains("--synthetic-demo") {
+                model.startDemo()
+            }
+        }
+        #endif
         .confirmationDialog("Finish this workout?", isPresented: $confirmFinish, titleVisibility: .visible) {
             Button("Finish Workout") { model.finish() }
             Button("Keep Going", role: .cancel) {}
@@ -133,7 +147,7 @@ struct WatchWorkoutView: View {
     private var liveMetrics: some View {
         Group {
             WorkoutMetric(title: "Time", value: WorkoutDisplay.duration(model.elapsed), symbol: "timer")
-            WorkoutMetric(title: "Heart rate", value: WorkoutDisplay.heartRate(model.heartRate), symbol: "heart.fill")
+            WorkoutMetric(title: "Heart rate", value: WorkoutDisplay.heartRate(model.heartRate), symbol: "heart.fill", sensitive: true)
         }
     }
 
@@ -146,8 +160,8 @@ struct WatchWorkoutView: View {
                 .foregroundStyle(.cyan)
             WorkoutMetric(title: "Repetitions", value: "\(result.reps) of \(result.targetReps)", symbol: "dumbbell")
             WorkoutMetric(title: "Duration", value: WorkoutDisplay.duration(result.duration), symbol: "timer")
-            WorkoutMetric(title: "Avg. heart rate", value: WorkoutDisplay.heartRate(result.averageHeartRate), symbol: "heart.fill")
-            WorkoutMetric(title: "Active energy", value: WorkoutDisplay.energy(result.activeEnergy), symbol: "flame")
+            WorkoutMetric(title: "Avg. heart rate", value: WorkoutDisplay.heartRate(result.averageHeartRate), symbol: "heart.fill", sensitive: true)
+            WorkoutMetric(title: "Active energy", value: WorkoutDisplay.energy(result.activeEnergy), symbol: "flame", sensitive: true)
             if !model.simulated {
                 Text(model.summarySyncStatus).font(.footnote).foregroundStyle(.secondary)
             }
