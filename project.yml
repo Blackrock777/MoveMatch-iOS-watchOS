@@ -52,6 +52,15 @@ targets:
           enabled: 1
         com.apple.BackgroundModes:
           enabled: 1
+  MoveMatchTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests/MoveMatchCoreTests]
+    dependencies:
+      - package: MoveMatchCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(MOVEMATCH_BUNDLE_ID).tests
 schemes:
   MoveMatch:
     build:
@@ -59,6 +68,9 @@ schemes:
         MoveMatch: all
     run:
       config: Debug
+    test:
+      config: Debug
+      targets: [MoveMatchTests]
     archive:
       config: Release
   MoveMatchWatch:

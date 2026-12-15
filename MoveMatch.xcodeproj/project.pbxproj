@@ -7,9 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0230BB194962AA989BE2C6C6 /* MoveMatchCore in Frameworks */ = {isa = PBXBuildFile; productRef = 28A920D4C8B778AB4B0C9859 /* MoveMatchCore */; };
 		121103DFBF69076E4F2E7599 /* WorkoutConnectivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD6B8DF141B2A6340FD2CDC1 /* WorkoutConnectivity.swift */; };
 		17F8A36B89853D38F1E92A73 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 606F9E4CA31160AFED871A2D /* Assets.xcassets */; };
 		23CA5A61D706E1C4C1AA3865 /* MoveMatchCore in Frameworks */ = {isa = PBXBuildFile; productRef = 97582886EAD8B255F5415BB6 /* MoveMatchCore */; };
+		2E5599DD355F0256194DE68C /* WorkoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00560B65E8136596443D1F2F /* WorkoutTests.swift */; };
 		2EADDBD0F3AECA8781E434B5 /* MoveMatchCore in Frameworks */ = {isa = PBXBuildFile; productRef = 13DD1B162A29A3C7C8EE5F94 /* MoveMatchCore */; };
 		2EAF858712E9808B553C37C0 /* ArchiveLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A4D5F34D637F1E06DDE26D /* ArchiveLocation.swift */; };
 		3067A70682EA7022FEB1E4C6 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1D44FF854CF9117DBF1ABE4E /* PrivacyInfo.xcprivacy */; };
@@ -25,6 +27,7 @@
 		BACE559D3F0C924A2AFE6A78 /* MoveMatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7D64AF7480B42DA22BF5E84 /* MoveMatchApp.swift */; };
 		CADDA45142EFC54E33C2882C /* MoveMatchWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E3E1D476F36E4FC545A2428 /* MoveMatchWatchApp.swift */; };
 		CB40E5920FD116CC894BDC35 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1D44FF854CF9117DBF1ABE4E /* PrivacyInfo.xcprivacy */; };
+		CEC183AAB4BE25C95B570FE4 /* CurlDetectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CF7B5DA26CF78F842146E5 /* CurlDetectorTests.swift */; };
 		D34FA3D428E2495C236717DA /* WorkoutViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CC1946D96F58E03172E8D88 /* WorkoutViews.swift */; };
 		EEE30265E8BBB7D84D60F7E5 /* MotionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD36465E6A483E686DE905C2 /* MotionService.swift */; };
 		FB379BB0189F51DE0132F509 /* PrivacyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 590631125DADF23F1B7C34CF /* PrivacyView.swift */; };
@@ -56,10 +59,12 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		00560B65E8136596443D1F2F /* WorkoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutTests.swift; sourceTree = "<group>"; };
 		0E3E1D476F36E4FC545A2428 /* MoveMatchWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoveMatchWatchApp.swift; sourceTree = "<group>"; };
 		1516AE1B343F9D39162207F8 /* MoveMatch-iOS-watchOS */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "MoveMatch-iOS-watchOS"; path = .; sourceTree = SOURCE_ROOT; };
 		1D157ACBF8519B2C86E889D7 /* WatchWorkoutModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWorkoutModel.swift; sourceTree = "<group>"; };
 		1D44FF854CF9117DBF1ABE4E /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		24A346CAC8024114CC232D90 /* MoveMatchTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MoveMatchTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		590631125DADF23F1B7C34CF /* PrivacyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyView.swift; sourceTree = "<group>"; };
 		606F9E4CA31160AFED871A2D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		830E7FC6541BB74814A8B9EE /* PhoneRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneRootView.swift; sourceTree = "<group>"; };
@@ -71,12 +76,21 @@
 		C542D8C5B857742439599E34 /* WatchWorkoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWorkoutView.swift; sourceTree = "<group>"; };
 		CD36465E6A483E686DE905C2 /* MotionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionService.swift; sourceTree = "<group>"; };
 		D4A4D5F34D637F1E06DDE26D /* ArchiveLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveLocation.swift; sourceTree = "<group>"; };
+		D5CF7B5DA26CF78F842146E5 /* CurlDetectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurlDetectorTests.swift; sourceTree = "<group>"; };
 		D7D64AF7480B42DA22BF5E84 /* MoveMatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoveMatchApp.swift; sourceTree = "<group>"; };
 		F5F3D658EA974E2136811C2C /* MoveMatch.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MoveMatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FD6B8DF141B2A6340FD2CDC1 /* WorkoutConnectivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutConnectivity.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		167D26B3E7280F0326D85317 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0230BB194962AA989BE2C6C6 /* MoveMatchCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		4A54E449844DE645CF552FAF /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -100,6 +114,7 @@
 			isa = PBXGroup;
 			children = (
 				F5F3D658EA974E2136811C2C /* MoveMatch.app */,
+				24A346CAC8024114CC232D90 /* MoveMatchTests.xctest */,
 				99DBD398081FD4101A92F05D /* MoveMatchWatch.app */,
 			);
 			name = Products;
@@ -122,6 +137,7 @@
 			isa = PBXGroup;
 			children = (
 				43C48E00EA99FFB71AF04F78 /* iOS */,
+				F87FC45489EA1F2FE2F23864 /* MoveMatchCoreTests */,
 				B6948C864EF1E121CB19F750 /* Packages */,
 				B08B3BDCDD2CAE076B3E6339 /* Shared */,
 				B5488B526C80E45C75EAF28F /* Watch */,
@@ -163,6 +179,16 @@
 			name = Packages;
 			sourceTree = "<group>";
 		};
+		F87FC45489EA1F2FE2F23864 /* MoveMatchCoreTests */ = {
+			isa = PBXGroup;
+			children = (
+				D5CF7B5DA26CF78F842146E5 /* CurlDetectorTests.swift */,
+				00560B65E8136596443D1F2F /* WorkoutTests.swift */,
+			);
+			name = MoveMatchCoreTests;
+			path = Tests/MoveMatchCoreTests;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -185,6 +211,25 @@
 			productName = MoveMatchWatch;
 			productReference = 99DBD398081FD4101A92F05D /* MoveMatchWatch.app */;
 			productType = "com.apple.product-type.application";
+		};
+		576CF3D13971DBAB93B0C492 /* MoveMatchTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9D056EB02F3420A2757EFB36 /* Build configuration list for PBXNativeTarget "MoveMatchTests" */;
+			buildPhases = (
+				87A0D2257F9B903063AB61F6 /* Sources */,
+				167D26B3E7280F0326D85317 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MoveMatchTests;
+			packageProductDependencies = (
+				28A920D4C8B778AB4B0C9859 /* MoveMatchCore */,
+			);
+			productName = MoveMatchTests;
+			productReference = 24A346CAC8024114CC232D90 /* MoveMatchTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 		AF02752E1F30061A9D556361 /* MoveMatch */ = {
 			isa = PBXNativeTarget;
@@ -222,6 +267,10 @@
 						ProvisioningStyle = Automatic;
 						SystemCapabilities = "[\"com.apple.BackgroundModes\": [\"enabled\": 1], \"com.apple.HealthKit\": [\"enabled\": 1]]";
 					};
+					576CF3D13971DBAB93B0C492 = {
+						DevelopmentTeam = 957CG47R75;
+						ProvisioningStyle = Automatic;
+					};
 					AF02752E1F30061A9D556361 = {
 						DevelopmentTeam = 957CG47R75;
 						ProvisioningStyle = Automatic;
@@ -247,6 +296,7 @@
 			targets = (
 				AF02752E1F30061A9D556361 /* MoveMatch */,
 				0CA3C78B85EC12EBA616DD95 /* MoveMatchWatch */,
+				576CF3D13971DBAB93B0C492 /* MoveMatchTests */,
 			);
 		};
 /* End PBXProject section */
@@ -285,6 +335,15 @@
 				121103DFBF69076E4F2E7599 /* WorkoutConnectivity.swift in Sources */,
 				35194817DEE45ED5CD18542B /* WorkoutHealthService.swift in Sources */,
 				B1FAC80F704F4ACF195D33D2 /* WorkoutViews.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		87A0D2257F9B903063AB61F6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CEC183AAB4BE25C95B570FE4 /* CurlDetectorTests.swift in Sources */,
+				2E5599DD355F0256194DE68C /* WorkoutTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -432,6 +491,21 @@
 			};
 			name = Release;
 		};
+		C0F962B3C8A28E4430E68EEE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MOVEMATCH_BUNDLE_ID).tests";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		C504E1C77A026CF9F248B1B1 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -443,6 +517,21 @@
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Release;
+		};
+		C6A28841351189F962DDBFBF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MOVEMATCH_BUNDLE_ID).tests";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -531,6 +620,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
+		9D056EB02F3420A2757EFB36 /* Build configuration list for PBXNativeTarget "MoveMatchTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0F962B3C8A28E4430E68EEE /* Debug */,
+				C6A28841351189F962DDBFBF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		9F552ACF73C35F35C9D67635 /* Build configuration list for PBXNativeTarget "MoveMatch" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -551,6 +649,10 @@
 
 /* Begin XCSwiftPackageProductDependency section */
 		13DD1B162A29A3C7C8EE5F94 /* MoveMatchCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MoveMatchCore;
+		};
+		28A920D4C8B778AB4B0C9859 /* MoveMatchCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = MoveMatchCore;
 		};
