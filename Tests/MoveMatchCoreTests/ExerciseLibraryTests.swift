@@ -102,3 +102,80 @@ private struct ArcTrace {
         position = end
     }
 }
+
+extension ExerciseLibraryTests {
+    func testTenContinuousFrontRaisesCountWithoutPausingAtEitherEnd() throws {
+        for sign in [-1.0, 1.0] {
+            for hz in [25.0, 40.0, 50.0] {
+                var trace = try FrontRaiseTrace(sign: sign, hz: hz)
+                trace.feed(position: 0, speed: 0)
+                for index in 0..<10 {
+                    trace.rep(duration: [1.50, 1.85, 2.45][index % 3], peak: 0.91, wristTurn: 0.39)
+                }
+                XCTAssertEqual(trace.reps, 10, "Wrist \(sign), rate \(hz) Hz")
+            }
+        }
+    }
+
+    func testFrontRaiseRejectsAJumpInSignalAndPartialRaises() throws {
+        var trace = try FrontRaiseTrace(sign: 1, hz: 40)
+        trace.feed(position: 0, speed: 0)
+        trace.rep(duration: 1.8, peak: 0.55)
+        trace.feed(position: 1, speed: 6.5)
+        trace.feed(position: 0, speed: 0)
+        XCTAssertEqual(trace.reps, 0)
+        trace.rep(duration: 1.75, peak: 1, wristTurn: 0.2)
+        XCTAssertEqual(trace.reps, 1)
+    }
+
+    func testFrontRaiseDiscardsInterruptedCycleAndRecovers() throws {
+        var trace = try FrontRaiseTrace(sign: 1, hz: 40)
+        trace.feed(position: 0, speed: 0)
+        for step in 1...40 {
+            trace.feed(position: Double(step) / 40, speed: .pi / 2)
+        }
+        trace.time += 0.42
+        for step in (0..<40).reversed() {
+            trace.feed(position: Double(step) / 40, speed: -.pi / 2)
+        }
+        XCTAssertEqual(trace.reps, 0)
+        trace.rep(duration: 1.8, peak: 0.88)
+        XCTAssertEqual(trace.reps, 1)
+    }
+}
+
+private struct FrontRaiseTrace {
+    let sign: Double
+    let hz: Double
+    var time = 0.0
+    var detector: MovementDetector
+    var reps = 0
+
+    init(sign: Double, hz: Double) throws {
+        self.sign = sign
+        self.hz = hz
+        let calibration = try XCTUnwrap(MovementCalibration(
+            exercise: .frontRaise, bottom: .init(1, 0, 0), top: .init(0, sign, 0)
+        ))
+        detector = calibration.detector()
+    }
+
+    mutating func rep(duration: Double, peak: Double, wristTurn: Double = 0) {
+        let steps = Int(duration * hz)
+        for step in 1...steps {
+            let phase = Double(step) / Double(steps) * 2 * .pi
+            let position = peak * (1 - cos(phase)) / 2
+            let speed = peak * .pi * .pi / (2 * duration) * sin(phase)
+            feed(position: position, speed: speed, tilt: wristTurn * sin(phase / 2))
+        }
+    }
+
+    mutating func feed(position: Double, speed: Double, tilt: Double = 0) {
+        time += 1 / hz
+        let angle = position * .pi / 2
+        let inPlane = sqrt(1 - tilt * tilt)
+        let gravity = Vector3(inPlane * cos(angle), sign * inPlane * sin(angle), tilt)
+        let rotation = Vector3(speed * tilt, 0, -sign * speed * inPlane)
+        if detector.ingest(.init(time: time, gravity: gravity, rotation: rotation)) { reps += 1 }
+    }
+}

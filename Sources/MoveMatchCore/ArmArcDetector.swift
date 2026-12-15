@@ -8,7 +8,7 @@ public enum ArmArcStyle: Sendable {
         case .lateralRaise:
             .init(calibration: 45...112, offPlane: 0.42, crest: 0.80, hold: 0.12, minimumDuration: 1.05)
         case .frontRaise:
-            .init(calibration: 48...108, offPlane: 0.34, crest: 0.82, hold: 0.14, minimumDuration: 1.10)
+            .init(calibration: 42...120, offPlane: 0.56, crest: 0.72, hold: 0, minimumDuration: 0.31)
         case .tricepsKickback:
             .init(calibration: 50...115, offPlane: 0.39, crest: 0.76, hold: 0.10, minimumDuration: 0.95)
         }
@@ -29,6 +29,8 @@ public struct ArmArcCalibration: Sendable {
     private let normal: Vector3
     fileprivate let arc: Double
     fileprivate let settings: ArmArcStyle.Settings
+    var crestThreshold: Double { settings.crest }
+    var offPlaneThreshold: Double { settings.offPlane }
 
     public init?(bottom: Vector3, raised: Vector3, style: ArmArcStyle = .lateralRaise) {
         guard let bottom = bottom.unit, let raised = raised.unit,
@@ -43,7 +45,7 @@ public struct ArmArcCalibration: Sendable {
         self.arc = angle
     }
 
-    fileprivate func measure(_ sample: MotionSample) -> (progress: Double, offPlane: Double, velocity: Double)? {
+    func measure(_ sample: MotionSample) -> (progress: Double, offPlane: Double, velocity: Double)? {
         guard let gravity = sample.gravity.unit else { return nil }
         let angle = atan2(gravity.dot(tangent), gravity.dot(bottom))
         // In wrist coordinates gravity rotates opposite the device's gyroscope.

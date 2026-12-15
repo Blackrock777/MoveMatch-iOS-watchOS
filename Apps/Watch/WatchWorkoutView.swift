@@ -197,6 +197,10 @@ struct WatchWorkoutView: View {
                     .frame(width: typeSize.isAccessibilitySize ? 154 : 124)
                     .padding(.vertical, 4)
                     .frame(maxWidth: .infinity)
+                if model.exercise == .frontRaise, model.status == .running,
+                   model.reps == 0, let cue = model.frontRaiseCue {
+                    Text(frontRaiseInstruction(cue)).font(.caption).foregroundStyle(.secondary)
+                }
                 if !model.exercise.usesMotion, model.status == .running {
                     HStack {
                         Button("Subtract one rep", systemImage: "minus.circle") { model.correctReps(by: -1) }
@@ -237,6 +241,16 @@ struct WatchWorkoutView: View {
                     .font(.headline)
                 }
             }
+        }
+    }
+
+    private func frontRaiseInstruction(_ cue: FrontRaiseDetector.Cue) -> String {
+        switch cue {
+        case .waitingForSamples: "Waiting for wrist motion"
+        case .returnToStart: "Lower your hand to your thigh"
+        case .liftForward: "Lift straight ahead"
+        case .lowerArm: "Lower your arm to count the rep"
+        case .stayInArc: "Follow the calibrated path"
         }
     }
 

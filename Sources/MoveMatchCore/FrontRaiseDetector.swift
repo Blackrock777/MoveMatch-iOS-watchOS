@@ -1,0 +1,107 @@
+import Foundation
+
+/// A front raise can reverse smoothly at both ends. Count a full traversal of
+/// the calibrated arc without requiring a hold or rotation around a fixed axis.
+public struct FrontRaiseDetector: Sendable {
+    public enum Cue: String, Sendable {
+        case waitingForSamples, returnToStart, liftForward, lowerArm, stayInArc
+    }
+
+    private struct Rise: Sendable {
+        let start: TimeInterval
+        var rotation: Double = 0
+    }
+
+    private struct Descent: Sendable {
+        let start: TimeInterval
+        var rotation: Double = 0
+    }
+
+    private enum Phase: Sendable {
+        case seekingStart, ready, raising(Rise), returning(Descent)
+    }
+
+    private let calibration: ArmArcCalibration
+    public var topThreshold: Double { calibration.crestThreshold }
+    public private(set) var progress: Double?
+    public private(set) var cue = Cue.waitingForSamples
+
+    private var phase = Phase.seekingStart
+    private var previousTime: TimeInterval?
+    private var lastUsableTime: TimeInterval?
+
+    private static let startZone = 0.24
+    private static let departure = 0.33
+
+    init(calibration: ArmArcCalibration) {
+        self.calibration = calibration
+    }
+
+    public mutating func ingest(_ sample: MotionSample) -> Bool {
+        guard sample.time.isFinite else { return false }
+        let delta = sample.time - (previousTime ?? sample.time)
+        if previousTime != nil, delta <= 0 { return false }
+        previousTime = sample.time
+
+        let gap = sample.time - (lastUsableTime ?? sample.time)
+        if gap > 0.20 { reset() }
+        let speed = sample.rotation.length
+        guard let reading = calibration.measure(sample),
+              (-0.38...1.55).contains(reading.progress), reading.offPlane <= calibration.offPlaneThreshold,
+              speed.isFinite, speed < 5.2, sample.acceleration.length < 1.1 else {
+            cue = .stayInArc
+            return false
+        }
+
+        let alpha = 1 - exp(-gap / 0.045)
+        let position = progress.map { $0 + alpha * (reading.progress - $0) } ?? reading.progress
+        lastUsableTime = sample.time
+        progress = position
+
+        // The gyro confirms wrist motion on each leg. Gravity supplies direction.
+        let rotation = speed * min(delta, 0.05)
+        switch phase {
+        case .seekingStart:
+            if position <= Self.startZone { phase = .ready }
+        case .ready:
+            if position >= Self.departure { phase = .raising(.init(start: sample.time, rotation: rotation)) }
+        case .raising(var rise):
+            if position <= Self.startZone {
+                phase = .ready
+            } else if sample.time - rise.start > 8 {
+                phase = .seekingStart
+            } else {
+                rise.rotation += rotation
+                if position >= topThreshold, sample.time - rise.start >= 0.12, rise.rotation >= 0.16 {
+                    phase = .returning(.init(start: sample.time))
+                } else {
+                    phase = .raising(rise)
+                }
+            }
+        case .returning(var lowering):
+            if sample.time - lowering.start > 8 {
+                phase = position <= Self.startZone ? .ready : .seekingStart
+            } else {
+                lowering.rotation += rotation
+                if position <= Self.startZone {
+                    phase = .ready
+                    cue = .liftForward
+                    return sample.time - lowering.start >= 0.19 && lowering.rotation >= 0.20
+                }
+                phase = .returning(lowering)
+            }
+        }
+        switch phase {
+        case .seekingStart: cue = .returnToStart
+        case .ready, .raising: cue = .liftForward
+        case .returning: cue = .lowerArm
+        }
+        return false
+    }
+
+    private mutating func reset() {
+        phase = .seekingStart
+        progress = nil
+        lastUsableTime = nil
+    }
+}
