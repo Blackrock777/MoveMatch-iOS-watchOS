@@ -2,7 +2,7 @@ import MoveMatchCore
 import SwiftUI
 
 struct PhoneRootView: View {
-    private enum SectionTab { case dashboard, live, history, progress }
+    private enum SectionTab { case dashboard, live, history, progress, routines }
     let model: PhoneWorkoutModel
     @State private var tab = SectionTab.dashboard
     @State private var showPrivacy = false
@@ -21,6 +21,9 @@ struct PhoneRootView: View {
             NavigationStack { PhoneProgressView(workouts: model.workouts) }
                 .tabItem { Label("Progress", systemImage: "chart.bar.xaxis") }
                 .tag(SectionTab.progress)
+            NavigationStack { PhoneRoutinesView(model: model) }
+                .tabItem { Label("Routines", systemImage: "list.bullet.clipboard") }
+                .tag(SectionTab.routines)
         }
         .tint(Color(red: 0.02, green: 0.48, blue: 0.61))
     }

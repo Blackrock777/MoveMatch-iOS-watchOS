@@ -69,22 +69,28 @@ struct WatchWorkoutView: View {
 
     private var home: some View {
         Group {
-            Picker("Exercise", selection: $model.manualBlock.exercise) {
-                ForEach(Exercise.allCases, id: \.self) { exercise in
-                    Text(exercise.selectionTitle).tag(exercise)
+            if !model.routines.isEmpty {
+                Picker("Workout", selection: $model.selectedRoutineID) {
+                    Text("Quick Workout").tag(nil as UUID?)
+                    ForEach(model.routines) { routine in
+                        Text(routine.name).tag(Optional(routine.id))
+                    }
                 }
+                .disabled(model.busy)
             }
-            .disabled(model.busy)
-            VStack(alignment: .leading, spacing: 4) {
-                Stepper("\(model.manualBlock.sets) sets", value: $model.manualBlock.sets, in: WorkoutBlock.setRange)
-                    .accessibilityLabel("Number of sets")
-                Stepper("\(model.manualBlock.reps) reps", value: $model.manualBlock.reps, in: WorkoutBlock.repRange)
-                    .accessibilityLabel("Repetitions per set")
-                if model.manualBlock.sets > 1 {
-                    Stepper("Rest \(WorkoutDisplay.duration(Double(model.manualBlock.restSeconds)))",
-                            value: $model.manualBlock.restSeconds, in: WorkoutBlock.restRange, step: 5)
-                        .accessibilityLabel("Rest duration")
+            if let routine = model.selectedRoutine {
+                ForEach(Array(routine.blocks.enumerated()), id: \.offset) { _, block in
+                    Text("\(block.exercise.selectionTitle) · \(block.sets) × \(block.reps)")
+                        .font(.caption)
                 }
+            } else {
+                Picker("Exercise", selection: $model.manualBlock.exercise) {
+                    ForEach(Exercise.allCases, id: \.self) { exercise in
+                        Text(exercise.selectionTitle).tag(exercise)
+                    }
+                }
+                .disabled(model.busy)
+                quickWorkoutOptions
             }
             Button("Start Workout", systemImage: "play.fill") { model.prepare() }
                 .buttonStyle(.borderedProminent)
@@ -99,6 +105,24 @@ struct WatchWorkoutView: View {
                 .disabled(model.busy)
             #endif
         }
+    }
+
+    private var quickWorkoutOptions: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Stepper("\(model.manualBlock.sets) sets", value: $model.manualBlock.sets, in: WorkoutBlock.setRange)
+                .accessibilityLabel("Number of sets")
+                .accessibilityValue(model.manualBlock.sets.formatted())
+            Stepper("\(model.manualBlock.reps) reps", value: $model.manualBlock.reps, in: WorkoutBlock.repRange)
+                .accessibilityLabel("Repetitions per set")
+                .accessibilityValue(model.manualBlock.reps.formatted())
+            if model.manualBlock.sets > 1 {
+                Stepper("Rest \(WorkoutDisplay.duration(Double(model.manualBlock.restSeconds)))",
+                        value: $model.manualBlock.restSeconds, in: WorkoutBlock.restRange, step: 5)
+                    .accessibilityLabel("Rest duration")
+                    .accessibilityValue("\(model.manualBlock.restSeconds) seconds")
+            }
+        }
+        .disabled(model.busy)
     }
 
     private var calibration: some View {
@@ -193,6 +217,9 @@ struct WatchWorkoutView: View {
                     Button("Add 15 Seconds", systemImage: "plus") { model.extendRest() }
                 }
             } else if model.status == .running {
+                if let next = model.nextExercise, next != model.exercise {
+                    Text("Next · \(next.selectionTitle)").font(.caption)
+                }
                 Button("Begin Set \(model.setPosition + 1)", systemImage: "play.fill") { model.beginNextSet() }
                     .buttonStyle(.borderedProminent)
             }

@@ -42,17 +42,7 @@ public struct WorkoutArchive {
     }
 
     private mutating func commit(_ next: Contents) throws {
-        var folder = file.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try folder.setResourceValues(values)
-        let data = try JSONEncoder().encode(next)
-        #if os(iOS) || os(watchOS)
-        try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        #else
-        try data.write(to: file, options: .atomic)
-        #endif
+        try LocalArchiveFile.write(next, to: file)
         contents = next
     }
 }

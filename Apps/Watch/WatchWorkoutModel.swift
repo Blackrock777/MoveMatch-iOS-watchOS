@@ -38,6 +38,7 @@ final class WatchWorkoutModel {
     }
 
     var manualBlock = WorkoutBlock()
+    var selectedRoutineID: UUID?
     var sampleRate = 40.0
     var tuning = CurlTuning() {
         didSet { if detector != nil, exercise == .bicepCurl { detector = calibration?.detector(curlTuning: tuning) } }
@@ -55,7 +56,7 @@ final class WatchWorkoutModel {
     private(set) var connection = WatchLink.connecting
     private(set) var summary: WorkoutSummary?
     private(set) var saveNeedsRetry = false
-    var notice: String? { storageNotice ?? workoutNotice }
+    var notice: String? { storageNotice ?? workoutNotice ?? routineNotice }
 
     private var run: WorkoutRun?
     private var workoutNotice: String?
@@ -67,6 +68,11 @@ final class WatchWorkoutModel {
     private var useHealth = false
     private var receivedHeartRate = WorkoutHealthService.Metrics()
     private var archive: WorkoutArchive?
+    private var routineNotice: String?
+    private var routineLibrary: RoutineLibrary?
+    private var pendingCatalog: RoutineCatalog?
+    private var preparedBlocks: [WorkoutBlock] = []
+    private var preparedRoutineName: String?
     private let motion = MotionService()
     private let health = WorkoutHealthService()
     private let transport = WorkoutConnectivity()
@@ -86,7 +92,9 @@ final class WatchWorkoutModel {
 
     init() {
         loadArchive()
+        loadRoutines()
         transport.onLink = { [weak self] in self?.linkChanged() }
+        transport.onRoutineCatalog = { [weak self] catalog in self?.receiveRoutines(catalog) }
         transport.onReceipt = { [weak self] id in self?.recordReceipt(id) }
         health.onMetrics = { [weak self] metrics in
             self?.receivedHeartRate = metrics
@@ -98,7 +106,13 @@ final class WatchWorkoutModel {
         transport.start()
     }
 
-    var exercise: Exercise { run?.exercise ?? manualBlock.exercise }
+    var routines: [WorkoutRoutine] { routineLibrary?.catalog.routines ?? [] }
+    var selectedRoutine: WorkoutRoutine? { routines.first { $0.id == selectedRoutineID } }
+    var exercise: Exercise {
+        if let run { return run.exercise }
+        if screen == .calibration, let first = preparedBlocks.first { return first.exercise }
+        return selectedRoutine?.blocks.first?.exercise ?? manualBlock.exercise
+    }
     var isBetweenExercises: Bool { run != nil && setPhase == .preparing }
     var reps: Int { run?.reps ?? 0 }
     var activeGoal: Int { run?.targetReps ?? manualBlock.reps }
@@ -118,6 +132,8 @@ final class WatchWorkoutModel {
         busy = true
         workoutNotice = nil
         simulated = false
+        preparedBlocks = selectedRoutine?.blocks ?? [manualBlock]
+        preparedRoutineName = selectedRoutine?.name
         Task { @MainActor in
             do {
                 useHealth = try await health.authorize()
@@ -215,7 +231,7 @@ final class WatchWorkoutModel {
                     workoutNotice = "Apple Health couldn’t start. Keep MoveMatch open for motion tracking."
                 }
             }
-            run = WorkoutRun(startedAt: date, uptime: start, blocks: [manualBlock])
+            run = WorkoutRun(startedAt: date, uptime: start, blocks: preparedBlocks, routineName: preparedRoutineName)
             screen = .live
             busy = false
             startTicker()
@@ -326,7 +342,9 @@ final class WatchWorkoutModel {
 
     func refreshConnection() {
         if archive == nil { loadArchive() }
+        loadRoutines()
         transport.refresh()
+        syncRoutines()
         queuePending()
         publish(force: true)
     }
@@ -347,6 +365,7 @@ final class WatchWorkoutModel {
 
     func handleBackgroundDelivery() async {
         await transport.finishBackgroundDelivery()
+        syncRoutines()
     }
 
     func recoverWorkout() async {
@@ -540,9 +559,48 @@ final class WatchWorkoutModel {
         }
     }
 
+    private func loadRoutines() {
+        guard routineLibrary == nil else { return }
+        do {
+            routineLibrary = try RoutineLibrary(file: ArchiveLocation.routines())
+            routineNotice = nil
+        } catch {
+            routineNotice = "Downloaded routines couldn’t open. Quick Workout is available."
+        }
+    }
+
+    private func receiveRoutines(_ catalog: RoutineCatalog) {
+        guard catalog.isValid, catalog.updatedAt > (pendingCatalog?.updatedAt ?? .distantPast) else {
+            syncRoutines()
+            return
+        }
+        pendingCatalog = catalog
+        syncRoutines()
+    }
+
+    private func syncRoutines() {
+        loadRoutines()
+        guard routineLibrary != nil else { return }
+        if let pendingCatalog {
+            do {
+                try routineLibrary?.receive(pendingCatalog)
+                self.pendingCatalog = nil
+                routineNotice = nil
+                if selectedRoutine == nil { selectedRoutineID = nil }
+            } catch {
+                routineNotice = "Couldn’t save the downloaded routines. MoveMatch will retry."
+                return
+            }
+        }
+        if let revision = routineLibrary?.catalog.updatedAt, revision != .distantPast {
+            transport.acknowledgeRoutines(revision)
+        }
+    }
+
     private func linkChanged() {
         guard connection != transport.link else { return }
         connection = transport.link
+        syncRoutines()
         queuePending()
         publish(force: true)
     }

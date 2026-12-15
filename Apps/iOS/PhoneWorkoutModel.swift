@@ -9,6 +9,9 @@ final class PhoneWorkoutModel {
     private(set) var lastReceived: Date?
     private(set) var link = WatchLink.connecting
     private(set) var storageNotice: String?
+    private(set) var routineNotice: String?
+    private(set) var routineLibrary: RoutineLibrary?
+    private var watchRoutineRevision = Date.distantPast
 
     private var archive: WorkoutArchive?
     private var unsaved: [UUID: WorkoutSummary] = [:]
@@ -16,9 +19,15 @@ final class PhoneWorkoutModel {
 
     init() {
         loadArchive()
+        loadRoutines()
         transport.onLink = { [weak self] in
             guard let self else { return }
             link = transport.link
+            publishRoutines()
+        }
+        transport.onRoutineReceipt = { [weak self] revision in
+            guard let self else { return }
+            watchRoutineRevision = revision == .distantPast ? revision : max(watchRoutineRevision, revision)
         }
         transport.onSnapshot = { [weak self] in self?.receive($0) }
         transport.onWorkout = { [weak self] in self?.receive($0) }
@@ -29,8 +38,56 @@ final class PhoneWorkoutModel {
 
     func refresh() {
         loadArchive()
+        loadRoutines()
         for workout in Array(unsaved.values) { receive(workout) }
         transport.refresh()
+    }
+
+    var routines: [WorkoutRoutine] { routineLibrary?.catalog.routines ?? [] }
+
+    var routinesSyncStatus: String? {
+        guard let catalog = routineLibrary?.catalog, catalog.updatedAt != .distantPast else { return nil }
+        return watchRoutineRevision == catalog.updatedAt ? "Available on Apple Watch" : "Waiting for Apple Watch"
+    }
+
+    @discardableResult
+    func saveRoutine(_ routine: WorkoutRoutine) -> Bool {
+        loadRoutines()
+        guard routineLibrary != nil else { return false }
+        do {
+            try routineLibrary?.save(routine)
+            routineNotice = nil
+            publishRoutines()
+            return true
+        } catch {
+            routineNotice = "Couldn’t save the routine. Check storage and try again."
+            return false
+        }
+    }
+
+    func deleteRoutine(_ id: UUID) {
+        do {
+            try routineLibrary?.delete(id)
+            routineNotice = nil
+            publishRoutines()
+        } catch {
+            routineNotice = "Couldn’t delete the routine. Try again."
+        }
+    }
+
+    private func loadRoutines() {
+        guard routineLibrary == nil else { return }
+        do {
+            routineLibrary = try RoutineLibrary(file: ArchiveLocation.routines())
+            routineNotice = nil
+        } catch {
+            routineNotice = "Routine storage couldn’t open. Reopen MoveMatch and try again."
+        }
+    }
+
+    private func publishRoutines() {
+        guard let catalog = routineLibrary?.catalog, catalog.updatedAt != .distantPast else { return }
+        transport.publishRoutines(catalog)
     }
 
     func isFresh(at date: Date) -> Bool {
