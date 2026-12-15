@@ -32,10 +32,15 @@ struct WatchWorkoutView: View {
                 }
                 #endif
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.bottom, 8)
         }
-        .navigationTitle("MoveMatch")
+        .navigationTitle(model.screen == .live ? "Workout" : "MoveMatch")
+        .navigationBarTitleDisplayMode(.inline)
+        .buttonStyle(.bordered)
+        .controlSize(.small)
         .tint(.cyan)
         .preferredColorScheme(.dark)
         .onChange(of: scenePhase, initial: true) { _, phase in
@@ -92,6 +97,7 @@ struct WatchWorkoutView: View {
                         Text(exercise.selectionTitle).tag(exercise)
                     }
                 }
+                .pickerStyle(.navigationLink)
                 .disabled(model.busy)
                 quickWorkoutOptions
             }
@@ -119,18 +125,12 @@ struct WatchWorkoutView: View {
     }
 
     private var quickWorkoutOptions: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Stepper(WorkoutDisplay.sets(model.manualBlock.sets), value: $model.manualBlock.sets, in: WorkoutBlock.setRange)
-                .accessibilityLabel("Number of sets")
-                .accessibilityValue(model.manualBlock.sets.formatted())
-            Stepper(WorkoutDisplay.repetitions(model.manualBlock.reps), value: $model.manualBlock.reps, in: WorkoutBlock.repRange)
-                .accessibilityLabel("Repetitions per set")
-                .accessibilityValue(model.manualBlock.reps.formatted())
+        VStack(spacing: 8) {
+            WatchValueControl(title: "Sets", value: $model.manualBlock.sets, range: WorkoutBlock.setRange)
+            WatchValueControl(title: "Reps", value: $model.manualBlock.reps, range: WorkoutBlock.repRange)
             if model.manualBlock.sets > 1 {
-                Stepper("Rest \(WorkoutDisplay.duration(Double(model.manualBlock.restSeconds)))",
-                        value: $model.manualBlock.restSeconds, in: WorkoutBlock.restRange, step: 5)
-                    .accessibilityLabel("Rest duration")
-                    .accessibilityValue("\(model.manualBlock.restSeconds) seconds")
+                WatchValueControl(title: "Rest · seconds", value: $model.manualBlock.restSeconds,
+                                  range: WorkoutBlock.restRange, step: 5)
             }
         }
         .disabled(model.busy)
@@ -177,7 +177,8 @@ struct WatchWorkoutView: View {
                 restPanel
             } else {
                 RepRing(count: model.reps, goal: model.activeGoal, lineWidth: 7)
-                    .frame(maxWidth: typeSize.isAccessibilitySize ? 175 : 106)
+                    .frame(width: typeSize.isAccessibilitySize ? 154 : 124)
+                    .padding(.vertical, 4)
                     .frame(maxWidth: .infinity)
                 if model.setCount > 1 {
                     Text("Set \(model.setPosition) of \(model.setCount)").font(.caption)
@@ -201,7 +202,7 @@ struct WatchWorkoutView: View {
                 }
                 Button("Finish", systemImage: "stop.fill") { confirmFinish = true }
                 if model.status == .running {
-                    HStack {
+                    HStack(spacing: 12) {
                         Button("Subtract one rep", systemImage: "minus.circle") { model.correctReps(by: -1) }
                             .disabled(model.reps == 0)
                         Button("Add one rep", systemImage: "plus.circle") { model.correctReps(by: 1) }
@@ -293,6 +294,48 @@ struct WatchWorkoutView: View {
         Label("Synthetic Motion", systemImage: "play.rectangle")
             .font(.footnote.bold())
             .foregroundStyle(.yellow)
+    }
+}
+
+private struct WatchValueControl: View {
+    let title: LocalizedStringKey
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    var step = 1
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Button {
+                    value = max(range.lowerBound, value - step)
+                } label: {
+                    Image(systemName: "minus")
+                        .frame(minWidth: 36, minHeight: 36)
+                }
+                .disabled(value <= range.lowerBound)
+                .accessibilityLabel("Decrease")
+                Text(value, format: .number)
+                    .font(.title3.bold())
+                    .monospacedDigit()
+                    .frame(maxWidth: .infinity)
+                Button {
+                    value = min(range.upperBound, value + step)
+                } label: {
+                    Image(systemName: "plus")
+                        .frame(minWidth: 36, minHeight: 36)
+                }
+                .disabled(value >= range.upperBound)
+                .accessibilityLabel("Increase")
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(10)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
     }
 }
 
