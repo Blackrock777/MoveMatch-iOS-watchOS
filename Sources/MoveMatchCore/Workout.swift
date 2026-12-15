@@ -1,9 +1,17 @@
 import Foundation
 
-public enum Exercise: String, Codable, Sendable {
-    case bicepCurl
+public enum Exercise: String, CaseIterable, Codable, Sendable {
+    case bicepCurl, lateralRaise
 
-    public var name: String { "Bicep Curl" }
+    public var name: String {
+        switch self {
+        case .bicepCurl: "Bicep Curl"
+        case .lateralRaise: "Lateral Raise"
+        }
+    }
+
+    public var isExperimental: Bool { self == .lateralRaise }
+    public var selectionTitle: String { isExperimental ? "\(name) (Experimental)" : name }
 }
 
 public enum WorkoutStatus: String, Codable, Sendable {

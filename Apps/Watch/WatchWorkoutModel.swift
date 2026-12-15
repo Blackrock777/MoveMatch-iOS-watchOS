@@ -11,22 +11,26 @@ final class WatchWorkoutModel {
     enum CalibrationStep {
         case bottom, raised, ready
 
-        var title: String {
+        func title(for exercise: Exercise) -> String {
             switch self {
             case .bottom: "Arm down"
-            case .raised: "Curl up"
+            case .raised: exercise == .bicepCurl ? "Curl up" : "Raise to the side"
             case .ready: "Ready"
             }
         }
 
-        var instruction: String {
-            switch self {
-            case .bottom:
+        func instruction(for exercise: Exercise) -> String {
+            switch (self, exercise) {
+            case (.bottom, .bicepCurl):
                 "Keep your elbow at your side, arm down and palm facing forward. Tap Capture, then hold still."
-            case .raised:
+            case (.raised, .bicepCurl):
                 "Curl your watch hand toward your shoulder. Keep your elbow by your side and wrist straight. Tap Capture and hold."
-            case .ready:
-                "Lower your arm to the starting position. Tap Begin when you’re ready to curl."
+            case (.bottom, .lateralRaise):
+                "Stand with your watch arm at your side and palm facing your thigh. Tap Capture and hold still."
+            case (.raised, .lateralRaise):
+                "Raise your watch arm out to the side toward shoulder height. Keep a slight elbow bend and a steady wrist. Tap Capture and hold."
+            case (.ready, _):
+                "Lower your arm to the starting position. Tap Begin when you’re ready."
             }
         }
 
@@ -36,7 +40,7 @@ final class WatchWorkoutModel {
     var manualBlock = WorkoutBlock()
     var sampleRate = 40.0
     var tuning = CurlTuning() {
-        didSet { if let calibration { detector = CurlDetector(calibration: calibration, tuning: tuning) } }
+        didSet { if detector != nil, exercise == .bicepCurl { detector = calibration?.detector(curlTuning: tuning) } }
     }
 
     private(set) var screen = Screen.home
@@ -58,8 +62,8 @@ final class WatchWorkoutModel {
     private var storageNotice: String?
     private var capture = PoseCapture()
     private var bottom: Vector3?
-    private var calibration: CurlCalibration?
-    private var detector: CurlDetector?
+    private var calibration: MovementCalibration?
+    private var detector: MovementDetector?
     private var useHealth = false
     private var receivedHeartRate = WorkoutHealthService.Metrics()
     private var archive: WorkoutArchive?
@@ -75,7 +79,7 @@ final class WatchWorkoutModel {
     private var lastDebugUpdate: TimeInterval = 0
     private(set) var debugSample: MotionSample?
     private(set) var debugProgress: Double?
-    private(set) var debugPhase: CurlDetector.Phase?
+    private(set) var debugPhase: String?
     #endif
 
     static let shared = WatchWorkoutModel()
@@ -94,6 +98,8 @@ final class WatchWorkoutModel {
         transport.start()
     }
 
+    var exercise: Exercise { run?.exercise ?? manualBlock.exercise }
+    var isBetweenExercises: Bool { run != nil && setPhase == .preparing }
     var reps: Int { run?.reps ?? 0 }
     var activeGoal: Int { run?.targetReps ?? manualBlock.reps }
     var setPosition: Int { run?.setPosition ?? 1 }
@@ -120,18 +126,29 @@ final class WatchWorkoutModel {
                 useHealth = false
                 workoutNotice = "Apple Health couldn’t open. Motion tracking is available while MoveMatch is open."
             }
-            bottom = nil
-            calibration = nil
-            calibrationStep = .bottom
-            screen = .calibration
+            showCalibration()
             busy = false
         }
     }
 
+    private func showCalibration() {
+        bottom = nil
+        calibration = nil
+        calibrationStep = .bottom
+        poseProgress = 0
+        screen = .calibration
+    }
+
     func calibrationAction() {
-        guard !busy, !capturing else { return }
+        guard !busy, !capturing, status != .paused else { return }
         if calibrationStep == .ready {
-            startWorkout()
+            if isBetweenExercises {
+                run?.finishCalibration()
+                screen = .live
+                beginTracking()
+            } else {
+                startWorkout()
+            }
             return
         }
         capture = PoseCapture()
@@ -151,7 +168,7 @@ final class WatchWorkoutModel {
     }
 
     func cancelCalibration() {
-        guard screen == .calibration, !busy else { return }
+        guard screen == .calibration, !busy, run == nil else { return }
         stopCapture()
         returnHome()
     }
@@ -171,8 +188,10 @@ final class WatchWorkoutModel {
             bottom = pose
             calibrationStep = .raised
         case .raised:
-            guard let bottom, let calibration = CurlCalibration(bottom: bottom, top: pose) else {
-                workoutNotice = "Move through a larger curl arc and capture the raised position again."
+            guard let bottom, let calibration = MovementCalibration(exercise: exercise, bottom: bottom, top: pose) else {
+                workoutNotice = exercise == .bicepCurl
+                    ? "Move through a larger curl arc and capture the raised position again."
+                    : "Capture a clear sideways raise with a steady wrist. Try the raised pose again."
                 return
             }
             self.calibration = calibration
@@ -212,8 +231,11 @@ final class WatchWorkoutModel {
         workoutNotice = nil
         simulated = true
         useHealth = false
-        calibration = CurlCalibration(bottom: .init(1, 0, 0), top: .init(cos(.pi * 0.6), sin(.pi * 0.6), 0))
-        run = WorkoutRun(startedAt: .now, uptime: uptime, blocks: [manualBlock])
+        calibration = MovementCalibration(exercise: .bicepCurl, bottom: .init(1, 0, 0),
+                                          top: .init(cos(.pi * 0.6), sin(.pi * 0.6), 0))
+        var demo = manualBlock
+        demo.exercise = .bicepCurl
+        run = WorkoutRun(startedAt: .now, uptime: uptime, blocks: [demo])
         screen = .live
         startTicker()
         beginTracking()
@@ -258,8 +280,14 @@ final class WatchWorkoutModel {
     }
 
     func beginNextSet() {
+        guard setPhase == .ready, status == .running else { return }
         run?.beginNextSet()
-        if setPhase == .lifting { beginTracking() }
+        if setPhase == .preparing {
+            showCalibration()
+            publish(force: true)
+        } else {
+            beginTracking()
+        }
     }
 
     func finish() {
@@ -383,7 +411,7 @@ final class WatchWorkoutModel {
             lastDebugUpdate = sample.time
             debugSample = sample
             debugProgress = detector?.progress
-            debugPhase = detector?.phase
+            debugPhase = detector?.phaseDescription
         }
         #endif
     }
@@ -406,7 +434,7 @@ final class WatchWorkoutModel {
 
     private func beginTracking() {
         if setPhase == .lifting, let calibration {
-            detector = CurlDetector(calibration: calibration, tuning: tuning)
+            detector = calibration.detector(curlTuning: tuning)
             do { try startMotion() }
             catch { motionFailed(error) }
         }
@@ -416,7 +444,7 @@ final class WatchWorkoutModel {
 
     private func setPaused() {
         run?.pause(at: uptime)
-        motion.stop()
+        stopCapture()
         detector = nil
         updateTimers()
         publish(force: true)
@@ -447,7 +475,8 @@ final class WatchWorkoutModel {
     private func beginFinish(interrupted: Bool) -> Bool {
         guard status == .running || status == .paused else { return false }
         run?.finish(at: .now, uptime: uptime, interrupted: interrupted)
-        motion.stop()
+        stopCapture()
+        screen = .live
         updateTimers()
         publish(force: true)
         return true

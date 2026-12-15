@@ -69,9 +69,12 @@ struct WatchWorkoutView: View {
 
     private var home: some View {
         Group {
-            Label("Bicep Curl", systemImage: "dumbbell.fill")
-                .font(.headline)
-                .foregroundStyle(.cyan)
+            Picker("Exercise", selection: $model.manualBlock.exercise) {
+                ForEach(Exercise.allCases, id: \.self) { exercise in
+                    Text(exercise.selectionTitle).tag(exercise)
+                }
+            }
+            .disabled(model.busy)
             VStack(alignment: .leading, spacing: 4) {
                 Stepper("\(model.manualBlock.sets) sets", value: $model.manualBlock.sets, in: WorkoutBlock.setRange)
                     .accessibilityLabel("Number of sets")
@@ -103,27 +106,38 @@ struct WatchWorkoutView: View {
             Label("Calibrate", systemImage: "scope")
                 .font(.headline)
                 .foregroundStyle(.cyan)
-            Text(model.calibrationStep.title).font(.headline)
-            Text(model.calibrationStep.instruction).font(.footnote)
+            Text(model.exercise.selectionTitle).font(.caption).foregroundStyle(.secondary)
+            Text(model.calibrationStep.title(for: model.exercise)).font(.headline)
+            Text(model.calibrationStep.instruction(for: model.exercise)).font(.footnote)
             if model.capturing {
                 ProgressView(value: model.poseProgress)
                     .accessibilityLabel("Hold your wrist still")
             }
             Button(model.calibrationStep.action) { model.calibrationAction() }
                 .buttonStyle(.borderedProminent)
-                .disabled(model.capturing || model.busy)
+                .disabled(model.capturing || model.busy || model.status == .paused)
             if model.busy { ProgressView("Starting…") }
-            Button("Cancel", role: .cancel) { model.cancelCalibration() }
-                .disabled(model.busy)
+            if model.status == .paused {
+                Button("Resume", systemImage: "play.fill") { model.resume() }
+            }
+            if model.isBetweenExercises {
+                Button("Finish Workout") { confirmFinish = true }
+            } else {
+                Button("Cancel", role: .cancel) { model.cancelCalibration() }
+                    .disabled(model.busy)
+            }
         }
     }
 
     private var workout: some View {
         Group {
             if model.simulated { demoLabel }
-            Label(model.status?.title ?? "Starting", systemImage: "dumbbell.fill")
+            Label(model.exercise.selectionTitle, systemImage: "dumbbell.fill")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.cyan)
+            if let status = model.status, status != .running {
+                Text(status.title).font(.footnote.weight(.semibold))
+            }
             if model.status != .finishing, model.setPhase == .resting || model.setPhase == .ready {
                 restPanel
             } else {
@@ -244,16 +258,18 @@ private struct WatchDiagnostics: View {
                         if let progress = model.debugProgress {
                             Text("Arc \(progress, format: .percent.precision(.fractionLength(0)))")
                         }
-                        if let phase = model.debugPhase { Text("Detector \(phase.rawValue)") }
+                        if let phase = model.debugPhase { Text("Detector \(phase)") }
                     }
                 } else {
                     Text("Sensors are paused or waiting for samples.")
                 }
-                Section("Detection") {
-                    slider("Bottom", value: $model.tuning.bottomThreshold, range: 0.08...0.28)
-                    slider("Top", value: $model.tuning.topThreshold, range: 0.60...0.95)
-                    slider("Hysteresis", value: $model.tuning.hysteresis, range: 0.04...0.15)
-                    Button("Reset thresholds") { model.tuning = .init() }
+                if model.exercise == .bicepCurl {
+                    Section("Curl thresholds") {
+                        slider("Bottom", value: $model.tuning.bottomThreshold, range: 0.08...0.28)
+                        slider("Top", value: $model.tuning.topThreshold, range: 0.60...0.95)
+                        slider("Hysteresis", value: $model.tuning.hysteresis, range: 0.04...0.15)
+                        Button("Reset thresholds") { model.tuning = .init() }
+                    }
                 }
                 Section("Next sensor start") {
                     Picker("Sample rate", selection: $model.sampleRate) {
