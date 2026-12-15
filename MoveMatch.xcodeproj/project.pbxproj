@@ -12,6 +12,7 @@
 		23CA5A61D706E1C4C1AA3865 /* MoveMatchCore in Frameworks */ = {isa = PBXBuildFile; productRef = 97582886EAD8B255F5415BB6 /* MoveMatchCore */; };
 		2EADDBD0F3AECA8781E434B5 /* MoveMatchCore in Frameworks */ = {isa = PBXBuildFile; productRef = 13DD1B162A29A3C7C8EE5F94 /* MoveMatchCore */; };
 		2EAF858712E9808B553C37C0 /* ArchiveLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A4D5F34D637F1E06DDE26D /* ArchiveLocation.swift */; };
+		3067A70682EA7022FEB1E4C6 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1D44FF854CF9117DBF1ABE4E /* PrivacyInfo.xcprivacy */; };
 		347E3F21398CF4C424516E0B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 93E15BCE9ACBE102E6DD964F /* Assets.xcassets */; };
 		35194817DEE45ED5CD18542B /* WorkoutHealthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98B5C3F7E64837D024D68E96 /* WorkoutHealthService.swift */; };
 		4453778C17B6B56F2DC48F76 /* ArchiveLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A4D5F34D637F1E06DDE26D /* ArchiveLocation.swift */; };
@@ -23,6 +24,7 @@
 		B345EA5DD92FAA15A42CBD77 /* WatchWorkoutModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D157ACBF8519B2C86E889D7 /* WatchWorkoutModel.swift */; };
 		BACE559D3F0C924A2AFE6A78 /* MoveMatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7D64AF7480B42DA22BF5E84 /* MoveMatchApp.swift */; };
 		CADDA45142EFC54E33C2882C /* MoveMatchWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E3E1D476F36E4FC545A2428 /* MoveMatchWatchApp.swift */; };
+		CB40E5920FD116CC894BDC35 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1D44FF854CF9117DBF1ABE4E /* PrivacyInfo.xcprivacy */; };
 		D34FA3D428E2495C236717DA /* WorkoutViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CC1946D96F58E03172E8D88 /* WorkoutViews.swift */; };
 		EEE30265E8BBB7D84D60F7E5 /* MotionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD36465E6A483E686DE905C2 /* MotionService.swift */; };
 		FC5BB73FD988955281140487 /* PhoneWorkoutModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9586876A2ED314571B9C3D4F /* PhoneWorkoutModel.swift */; };
@@ -56,6 +58,7 @@
 		0E3E1D476F36E4FC545A2428 /* MoveMatchWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoveMatchWatchApp.swift; sourceTree = "<group>"; };
 		1516AE1B343F9D39162207F8 /* MoveMatch-iOS-watchOS */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "MoveMatch-iOS-watchOS"; path = .; sourceTree = SOURCE_ROOT; };
 		1D157ACBF8519B2C86E889D7 /* WatchWorkoutModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWorkoutModel.swift; sourceTree = "<group>"; };
+		1D44FF854CF9117DBF1ABE4E /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		606F9E4CA31160AFED871A2D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		830E7FC6541BB74814A8B9EE /* PhoneRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneRootView.swift; sourceTree = "<group>"; };
 		8CC1946D96F58E03172E8D88 /* WorkoutViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutViews.swift; sourceTree = "<group>"; };
@@ -127,6 +130,7 @@
 			isa = PBXGroup;
 			children = (
 				D4A4D5F34D637F1E06DDE26D /* ArchiveLocation.swift */,
+				1D44FF854CF9117DBF1ABE4E /* PrivacyInfo.xcprivacy */,
 				FD6B8DF141B2A6340FD2CDC1 /* WorkoutConnectivity.swift */,
 				8CC1946D96F58E03172E8D88 /* WorkoutViews.swift */,
 			);
@@ -213,7 +217,7 @@
 					0CA3C78B85EC12EBA616DD95 = {
 						DevelopmentTeam = 957CG47R75;
 						ProvisioningStyle = Automatic;
-						SystemCapabilities = "[\"com.apple.HealthKit\": [\"enabled\": 1], \"com.apple.BackgroundModes\": [\"enabled\": 1]]";
+						SystemCapabilities = "[\"com.apple.BackgroundModes\": [\"enabled\": 1], \"com.apple.HealthKit\": [\"enabled\": 1]]";
 					};
 					AF02752E1F30061A9D556361 = {
 						DevelopmentTeam = 957CG47R75;
@@ -250,6 +254,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				347E3F21398CF4C424516E0B /* Assets.xcassets in Resources */,
+				CB40E5920FD116CC894BDC35 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -258,6 +263,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				17F8A36B89853D38F1E92A73 /* Assets.xcassets in Resources */,
+				3067A70682EA7022FEB1E4C6 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
