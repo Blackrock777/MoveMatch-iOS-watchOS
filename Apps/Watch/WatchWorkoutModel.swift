@@ -1,0 +1,474 @@
+import Foundation
+import HealthKit
+import MoveMatchCore
+import Observation
+import WatchKit
+
+@MainActor @Observable
+final class WatchWorkoutModel {
+    enum Screen { case home, calibration, live, summary }
+
+    enum CalibrationStep {
+        case bottom, raised, ready
+
+        var title: String {
+            switch self {
+            case .bottom: "Arm down"
+            case .raised: "Curl up"
+            case .ready: "Ready"
+            }
+        }
+
+        var instruction: String {
+            switch self {
+            case .bottom:
+                "Keep your elbow at your side, arm down and palm facing forward. Tap Capture, then hold still."
+            case .raised:
+                "Curl your watch hand toward your shoulder. Keep your elbow by your side and wrist straight. Tap Capture and hold."
+            case .ready:
+                "Lower your arm to the starting position. Tap Begin when you’re ready to curl."
+            }
+        }
+
+        var action: String { self == .ready ? "Begin" : "Capture Position" }
+    }
+
+    var goal = 10
+    var sampleRate = 40.0
+    var tuning = CurlTuning() {
+        didSet { if let calibration { detector = CurlDetector(calibration: calibration, tuning: tuning) } }
+    }
+
+    private(set) var screen = Screen.home
+    private(set) var calibrationStep = CalibrationStep.bottom
+    private(set) var capturing = false
+    private(set) var poseProgress = 0.0
+    private(set) var busy = false
+    private(set) var simulated = false
+    private(set) var elapsed: TimeInterval = 0
+    private(set) var heartRate: Double?
+    private(set) var connection = WatchLink.connecting
+    private(set) var summary: WorkoutSummary?
+    private(set) var saveNeedsRetry = false
+    var notice: String? { storageNotice ?? workoutNotice }
+
+    private var run: WorkoutRun?
+    private var workoutNotice: String?
+    private var storageNotice: String?
+    private var capture = PoseCapture()
+    private var bottom: Vector3?
+    private var calibration: CurlCalibration?
+    private var detector: CurlDetector?
+    private var useHealth = false
+    private var receivedHeartRate = WorkoutHealthService.Metrics()
+    private var archive: WorkoutArchive?
+    private let motion = MotionService()
+    private let health = WorkoutHealthService()
+    private let transport = WorkoutConnectivity()
+    private var ticker: Task<Void, Never>?
+    private var captureTimeout: Task<Void, Never>?
+    private var lastPublished: TimeInterval = 0
+
+    #if DEBUG
+    private var diagnostics = false
+    private var lastDebugUpdate: TimeInterval = 0
+    private(set) var debugSample: MotionSample?
+    private(set) var debugProgress: Double?
+    private(set) var debugPhase: CurlDetector.Phase?
+    #endif
+
+    static let shared = WatchWorkoutModel()
+
+    init() {
+        loadArchive()
+        transport.onLink = { [weak self] in self?.linkChanged() }
+        transport.onReceipt = { [weak self] id in self?.recordReceipt(id) }
+        health.onMetrics = { [weak self] metrics in
+            self?.receivedHeartRate = metrics
+            self?.heartRate = metrics.heartRate
+        }
+        health.onState = { [weak self] state in self?.healthStateChanged(state) }
+        health.onFinish = { [weak self] metrics, error in self?.complete(with: metrics, error: error) }
+        health.onFailure = { [weak self] error in self?.healthFailed(error) }
+        transport.start()
+    }
+
+    var reps: Int { run?.reps ?? 0 }
+    var activeGoal: Int { run?.targetReps ?? goal }
+    var status: WorkoutStatus? { run?.status }
+
+    var summarySyncStatus: String {
+        guard let id = summary?.id, !saveNeedsRetry else { return "Save on Watch pending" }
+        return archive?.isPending(id) == true ? "Saved on Watch · iPhone sync pending" : "Synced to iPhone"
+    }
+
+    func prepare() {
+        guard screen == .home, !busy else { return }
+        busy = true
+        workoutNotice = nil
+        simulated = false
+        Task { @MainActor in
+            do {
+                useHealth = try await health.authorize()
+                if !useHealth { workoutNotice = "Apple Health is unavailable. Keep MoveMatch open for motion tracking." }
+            } catch {
+                useHealth = false
+                workoutNotice = "Apple Health couldn’t open. Motion tracking is available while MoveMatch is open."
+            }
+            bottom = nil
+            calibration = nil
+            calibrationStep = .bottom
+            screen = .calibration
+            busy = false
+        }
+    }
+
+    func calibrationAction() {
+        guard !busy, !capturing else { return }
+        if calibrationStep == .ready {
+            startWorkout()
+            return
+        }
+        capture = PoseCapture()
+        poseProgress = 0
+        capturing = true
+        do {
+            try startMotion()
+            captureTimeout = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .seconds(12)) } catch { return }
+                guard let self, capturing else { return }
+                stopCapture()
+                workoutNotice = "Position wasn’t steady. Tap Capture and hold your wrist still."
+            }
+        } catch {
+            motionFailed(error)
+        }
+    }
+
+    func cancelCalibration() {
+        guard screen == .calibration, !busy else { return }
+        stopCapture()
+        returnHome()
+    }
+
+    private func stopCapture() {
+        captureTimeout?.cancel()
+        captureTimeout = nil
+        capturing = false
+        motion.stop()
+    }
+
+    private func acceptPose(_ pose: Vector3) {
+        stopCapture()
+        if useHealth { workoutNotice = nil }
+        switch calibrationStep {
+        case .bottom:
+            bottom = pose
+            calibrationStep = .raised
+        case .raised:
+            guard let bottom, let calibration = CurlCalibration(bottom: bottom, top: pose) else {
+                workoutNotice = "Move through a larger curl arc and capture the raised position again."
+                return
+            }
+            self.calibration = calibration
+            calibrationStep = .ready
+            if !useHealth { workoutNotice = "Motion only · Keep MoveMatch open." }
+        case .ready: break
+        }
+    }
+
+    private func startWorkout() {
+        guard !busy, calibration != nil else { return }
+        busy = true
+        resetMetrics()
+        let date = Date()
+        let start = uptime
+        Task { @MainActor in
+            if useHealth {
+                do { try await health.start(at: date) }
+                catch {
+                    useHealth = false
+                    workoutNotice = "Apple Health couldn’t start. Keep MoveMatch open for motion tracking."
+                }
+            }
+            run = WorkoutRun(startedAt: date, uptime: start, targetReps: goal)
+            screen = .live
+            busy = false
+            startTicker()
+            beginTracking()
+        }
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    func startDemo() {
+        stopCapture()
+        resetMetrics()
+        workoutNotice = nil
+        simulated = true
+        useHealth = false
+        calibration = CurlCalibration(bottom: .init(1, 0, 0), top: .init(cos(.pi * 0.6), sin(.pi * 0.6), 0))
+        run = WorkoutRun(startedAt: .now, uptime: uptime, targetReps: goal)
+        screen = .live
+        startTicker()
+        beginTracking()
+    }
+    #endif
+
+    func pause() {
+        guard status == .running else { return }
+        setPaused()
+        if useHealth { health.pause() }
+    }
+
+    func resume() {
+        guard status == .paused else { return }
+        if useHealth {
+            health.resume()
+        } else {
+            run?.resume(at: uptime)
+            beginTracking()
+        }
+    }
+
+    func finish() {
+        guard beginFinish(interrupted: false) else { return }
+        if useHealth, let end = run?.endedAt { health.stop(at: end) }
+        else { complete(with: receivedHeartRate, error: nil) }
+    }
+
+    func retrySave() {
+        guard let summary, !simulated else { return }
+        loadArchive()
+        do {
+            guard archive != nil else { return }
+            try archive?.insert(summary, enqueue: true)
+            storageNotice = nil
+            saveNeedsRetry = false
+            publish(force: true)
+            queuePending()
+        } catch {
+            storageNotice = "The Watch couldn’t save this workout. Retry before closing MoveMatch."
+        }
+    }
+
+    func returnHome() {
+        guard !saveNeedsRetry else { return }
+        stopCapture()
+        ticker?.cancel()
+        ticker = nil
+        run = nil
+        summary = nil
+        simulated = false
+        workoutNotice = nil
+        screen = .home
+        refreshConnection()
+    }
+
+    func refreshConnection() {
+        if archive == nil { loadArchive() }
+        transport.refresh()
+        queuePending()
+        publish(force: true)
+    }
+
+    func enteredBackground() {
+        if screen == .calibration, capturing {
+            stopCapture()
+            workoutNotice = "Capture paused. Hold the position and try again."
+        }
+        if !useHealth, !simulated, status == .running {
+            pause()
+            workoutNotice = "Tracking paused in the background. Resume with MoveMatch open."
+        }
+        #if DEBUG
+        if screen == .home, diagnostics { motion.stop() }
+        #endif
+    }
+
+    func handleBackgroundDelivery() async {
+        await transport.finishBackgroundDelivery()
+    }
+
+    func recoverWorkout() async {
+        if await health.recoverOrphan() {
+            workoutNotice = "The previous workout was interrupted before its results could be saved."
+        }
+    }
+
+    #if DEBUG
+    func beginDiagnostics() {
+        diagnostics = true
+        if screen == .home {
+            do { try startMotion() } catch { motionFailed(error) }
+        }
+    }
+
+    func endDiagnostics() {
+        diagnostics = false
+        debugSample = nil
+        if screen == .home { motion.stop() }
+    }
+    #endif
+
+    private var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    private func resetMetrics() {
+        ticker?.cancel()
+        elapsed = 0
+        heartRate = nil
+        receivedHeartRate = .init()
+        summary = nil
+        saveNeedsRetry = false
+        lastPublished = 0
+    }
+
+    private func startMotion() throws {
+        #if DEBUG && targetEnvironment(simulator)
+        if simulated {
+            motion.startDemo(rate: sampleRate) { [weak self] in self?.ingest($0) }
+            return
+        }
+        #endif
+        try motion.start(rate: sampleRate, onSample: { [weak self] in self?.ingest($0) },
+                         onError: { [weak self] in self?.motionFailed($0) })
+    }
+
+    private func ingest(_ sample: MotionSample) {
+        if capturing {
+            switch capture.ingest(sample) {
+            case .collecting(let progress):
+                if abs(progress - poseProgress) > 0.04 || progress == 0 { poseProgress = progress }
+            case .captured(let pose): acceptPose(pose)
+            }
+        } else if status == .running, detector?.ingest(sample) == true {
+            if run?.recordRep() == true, !simulated { WKInterfaceDevice.current().play(.success) }
+        }
+
+        #if DEBUG
+        if diagnostics, sample.time - lastDebugUpdate > 0.22 {
+            lastDebugUpdate = sample.time
+            debugSample = sample
+            debugProgress = detector?.progress
+            debugPhase = detector?.phase
+        }
+        #endif
+    }
+
+    private func motionFailed(_ error: Error) {
+        stopCapture()
+        if status == .running { pause() }
+        workoutNotice = error.localizedDescription
+    }
+
+    private func beginTracking() {
+        if let calibration { detector = CurlDetector(calibration: calibration, tuning: tuning) }
+        do { try startMotion() }
+        catch { motionFailed(error) }
+        publish(force: true)
+    }
+
+    private func setPaused() {
+        run?.pause(at: uptime)
+        motion.stop()
+        detector = nil
+        elapsed = run?.elapsed(at: uptime) ?? elapsed
+        publish(force: true)
+    }
+
+    private func healthStateChanged(_ state: HKWorkoutSessionState) {
+        switch state {
+        case .paused:
+            if status == .running { setPaused() }
+        case .running:
+            if status == .paused {
+                run?.resume(at: uptime)
+                beginTracking()
+            }
+        case .stopped:
+            if beginFinish(interrupted: true) { workoutNotice = "Apple Health stopped this workout." }
+        default: break
+        }
+    }
+
+    private func healthFailed(_ error: Error) {
+        workoutNotice = error.localizedDescription
+        guard beginFinish(interrupted: true) else { return }
+        complete(with: receivedHeartRate, error: error)
+    }
+
+    @discardableResult
+    private func beginFinish(interrupted: Bool) -> Bool {
+        guard status == .running || status == .paused else { return false }
+        run?.finish(at: .now, uptime: uptime, interrupted: interrupted)
+        motion.stop()
+        elapsed = run?.elapsed(at: uptime) ?? elapsed
+        publish(force: true)
+        return true
+    }
+
+    private func complete(with metrics: WorkoutHealthService.Metrics, error: Error?) {
+        guard let result = run?.complete(averageHeartRate: metrics.averageHeartRate, activeEnergy: metrics.activeEnergy) else { return }
+        ticker?.cancel()
+        ticker = nil
+        summary = result
+        if let error { workoutNotice = "Workout couldn’t be saved to Apple Health. \(error.localizedDescription)" }
+        screen = .summary
+        if !simulated {
+            saveNeedsRetry = true
+            retrySave()
+        }
+    }
+
+    private func startTicker() {
+        ticker = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self, let run else { return }
+                elapsed = run.elapsed(at: uptime)
+                publish()
+            }
+        }
+    }
+
+    private func publish(force: Bool = false) {
+        guard !simulated else { return }
+        if let status, !status.isTerminal {
+            guard force || uptime - lastPublished >= (connection == .reachable ? 0.9 : 4.9) else { return }
+            if let snapshot = run?.snapshot(at: .now, uptime: uptime, heartRate: heartRate) {
+                lastPublished = uptime
+                transport.publish(snapshot)
+            }
+        } else if force, !saveNeedsRetry {
+            // The archive is also the source of the terminal state after a relaunch.
+            if let completed = summary ?? archive?.workouts.first {
+                transport.publish(completed.terminalSnapshot)
+            }
+        }
+    }
+
+    private func loadArchive() {
+        if archive != nil { return }
+        do {
+            archive = try WorkoutArchive(file: ArchiveLocation.workouts())
+            storageNotice = nil
+        } catch {
+            storageNotice = "Workout storage is unavailable. MoveMatch will retry when reopened."
+        }
+    }
+
+    private func linkChanged() {
+        guard connection != transport.link else { return }
+        connection = transport.link
+        queuePending()
+        publish(force: true)
+    }
+
+    private func queuePending() {
+        for workout in archive?.pending ?? [] { transport.enqueue(workout) }
+    }
+
+    private func recordReceipt(_ id: UUID) {
+        do { try archive?.acknowledge(id) }
+        catch { storageNotice = "The iPhone receipt couldn’t be saved. MoveMatch will retry syncing." }
+    }
+}
