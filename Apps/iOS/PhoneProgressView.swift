@@ -99,24 +99,30 @@ struct ActivityChart: View {
 
     var body: some View {
         let maximum = buckets.compactMap { metric.value($0.activity) }.max() ?? 1
-        // Categorical calendar boundaries leave room for every day, including gaps in duration data.
-        Chart(buckets) { item in
+        let periods = Array(buckets.enumerated())
+        let categories = periods.map { String($0.offset) }
+        let visibleCategories = period == .daily ? categories : categories.enumerated()
+            .filter { $0.offset.isMultiple(of: 2) }
+            .map(\.element)
+
+        // Charts expects the mark and axis values to match the categorical scale.
+        Chart(periods, id: \.element.id) { index, item in
             if let value = metric.value(item.activity) {
-                BarMark(x: .value("Period", item.start), y: .value(metric.title, value))
+                BarMark(x: .value("Period", String(index)), y: .value(metric.title, value))
                     .foregroundStyle(Color.accentColor.gradient)
                     .cornerRadius(3)
                     .accessibilityLabel(item.start.formatted(date: .abbreviated, time: .omitted))
                     .accessibilityValue(metric.spoken(value))
             }
         }
-        .chartXScale(domain: buckets.map(\.start))
+        .chartXScale(domain: categories)
         .chartYScale(domain: 0...max(1, maximum * 1.15))
         .chartXAxis {
-            let axisDates = period == .daily ? buckets.map(\.start)
-                : buckets.enumerated().filter { $0.offset.isMultiple(of: 2) }.map(\.element.start)
-            AxisMarks(values: axisDates) { value in
+            AxisMarks(values: visibleCategories) { value in
                 AxisValueLabel {
-                    if let date = value.as(Date.self) {
+                    if let category = value.as(String.self), let index = Int(category),
+                       buckets.indices.contains(index) {
+                        let date = buckets[index].start
                         Text(period == .daily ? date.formatted(.dateTime.weekday(.narrow))
                              : date.formatted(.dateTime.month(.abbreviated).day()))
                     }
