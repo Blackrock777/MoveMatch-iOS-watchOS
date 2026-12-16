@@ -4,10 +4,10 @@ MoveMatch is a native iPhone and Apple Watch gym assistant for Apple Developer A
 
 ## Features
 
-- Choose Bicep Curl, Lateral Raise, Front Raise, Triceps Kickback or Bodyweight Squat on Watch. The raises and kickback are experimental. Squats use manual rep logging.
+- Choose Bicep Curl, Lateral Raise, Front Raise or Triceps Kickback for Watch-assisted counting. The raises and kickback are experimental. Log Bodyweight Squats, Dumbbell Shoulder Presses and Single-Arm Dumbbell Rows manually.
 - Open **Today → Exercise Guide** for original offline demonstrations with playback, pose controls and written cues. Open a synced set’s **Compare Rep Count** to compare raw Watch detections with an independent hand tally. [Exercise testing guide](Docs/EXERCISE-VALIDATION.md)
 - Configure sets, reps and rest for a quick workout. The Watch gives a goal haptic, starts rest between sets, and gives a different haptic when the timer expires. Skip rest, add 15 seconds, or start the next set when ready.
-- Correct the current count with the minus and plus controls. If you correct a just-finished set below its goal, tracking resumes for that set. The last set keeps counting until you finish.
+- Correct the current count with the minus and plus controls. If you correct a just-finished set below its goal, tracking resumes for that set. Use **Count Manually** during calibration or a set if you need to switch to manual logging.
 - Build and reorder routines on iPhone. The Watch keeps its last downloaded library and copies the selected routine before starting. If the exercise changes, it asks for the new calibration before tracking.
 - Use **Dashboard**, **Live Workout**, **History**, **Progress** and **Routines** on iPhone. Charts use recorded workouts, with daily and weekly views and an exercise filter.
 - Opt in to **Motion Insights** on Watch to see experimental per-set range, tempo, duration and partial wrist arcs in iPhone workout details.
@@ -27,7 +27,7 @@ Open the committed `MoveMatch.xcodeproj` directly. XcodeGen is only needed when 
 1. Open `MoveMatch.xcodeproj`. In **Signing & Capabilities** on both app targets, check your Apple Developer team and automatic signing. The Watch target needs a HealthKit-enabled development profile.
 2. Connect and unlock your paired iPhone and Watch. Enable Developer Mode and select the physical devices in Xcode. Run **MoveMatch** on the iPhone, then **MoveMatchWatch** on the Watch. [Apple’s Device Hub guide](https://developer.apple.com/documentation/xcode/managing-your-simulated-and-physical-devices-in-device-hub)
 3. Open **Live Workout** on the iPhone. On Watch configure a quick workout, or choose a routine after its iPhone status says **Available on Apple Watch**. Allow the desired Health permissions and do the two calibration poses.
-4. Work through the [physical-device checklist](Docs/DEVICE-TESTING.md). **Sensor Debug** in the Watch Debug build shows gravity, acceleration, rotation and the detector phase.
+4. Work through the [physical-device checklist](Docs/DEVICE-TESTING.md). **Sensor Debug** in the Watch Debug build shows gravity, acceleration, rotation and the detector phase. The [motion replay instructions](Docs/EXERCISE-VALIDATION.md#replay-an-actual-tracking-segment) explain how to capture an actual set for offline debugging.
 
 ## Build and test
 
@@ -45,7 +45,7 @@ xcodebuild -project MoveMatch.xcodeproj -scheme MoveMatch \
   -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.2' \
   -parallel-testing-enabled NO test
 xcodebuild -project MoveMatch.xcodeproj -scheme MoveMatchWatch \
-  -destination 'platform=watchOS Simulator,name=Apple Watch Ultra 4 (49mm),OS=27.2' build
+  -destination 'platform=watchOS Simulator,name=Apple Watch SE 3 (40mm),OS=27.2' build
 ```
 
 In a Watch simulator Debug build, use **Synthetic Demo** to exercise the curl detector and set controls. You can also launch with `--synthetic-demo` or `--synthetic-gym-demo` for a short two-set example. The synthetic session bypasses Apple Health, workout history and companion sync.
@@ -60,16 +60,16 @@ In a Watch simulator Debug build, use **Synthetic Demo** to exercise the curl de
 | `Sources/MoveMatchCore` | Exercise detectors, workout state, data models, persistence and analytics |
 | `Tests/MoveMatchCoreTests` | Synthetic sensor traces, timers, migrations, analytics and local sync behavior |
 
-The Watch owns the workout. It writes the completed summary and pending delivery ID locally before sending. The phone writes the summary once by workout ID and then sends a receipt. A separate, versioned routine catalog travels from iPhone to Watch and is acknowledged after saving. Existing workouts without set fields display as one recorded set. Raw motion stays in memory. MoveMatch stores summaries and routines on the paired devices. [Learning guide](LEARNING.md) · [Privacy policy](Docs/PRIVACY.md)
+The Watch owns the workout. It writes the completed summary and pending delivery ID locally before sending. The phone writes the summary once by workout ID and then sends a receipt. A separate, versioned routine catalog travels from iPhone to Watch and is acknowledged after saving. Existing workouts without set fields display as one recorded set. The normal workout flow keeps raw motion in memory. MoveMatch stores summaries and routines on the paired devices. [Learning guide](LEARNING.md) · [Privacy policy](Docs/PRIVACY.md)
 
 ## Validation and limitations
 
-- The bicep curl algorithm is preserved and covered by its original synthetic tests. Real-world curl accuracy still needs confirmation. Lateral raises, front raises, kickbacks and Motion Insights remain experimental until measured on physical hardware.
+- Continuous lifts and returns are covered by synthetic tests for curls, both raises and kickbacks. Real-world curl accuracy still needs confirmation. Lateral raises, front raises, kickbacks and Motion Insights remain experimental until measured on physical hardware.
 - The Watch senses one wrist. Grip rotation, loose fit, torso movement and exercises with similar wrist trajectories can cause missed or extra counts. Motion Insights describe wrist motion relative to your calibration.
 - Allow Apple Health workout writing for Watch background runtime. A motion-only workout pauses when the app is backgrounded. An interrupted app process can lose an in-progress set. Finished local workouts and downloaded routines survive relaunch.
 - Live updates can be delayed or temporarily unavailable. The phone shows the last accepted snapshot while waiting. Queued workout delivery requires an actual paired device test. Update both apps together to exchange the new exercise and set data.
 - Progress groups sessions by their local completion date. Exercise filters count that exercise’s repetitions. Frequency and duration describe full sessions that contained the selected exercise.
-- Overhead triceps extensions and shoulder presses are candidates for future validation. Automatic exercise classification is a separate research milestone. [Machine learning roadmap](Docs/ML-ROADMAP.md)
+- Automatic exercise classification requires labeled Watch recordings and its own validation. [Engineering review](Docs/ENGINEERING-REVIEW.md) · [Machine learning roadmap](Docs/ML-ROADMAP.md)
 
 ## Inspiration
 

@@ -11,6 +11,8 @@ Install both app targets from Xcode on a paired iPhone and Watch. Use a Debug bu
 7. **Finish offline and verify history.** Finish on Watch while disconnected, relaunch the Watch, then reconnect and open both apps. The iPhone should show one workout with each attempted set, real available HealthKit statistics and stable totals after relaunch. Check Dashboard and both chart periods. If you have workouts from the previous version, check that they still open as one-set sessions.
 8. **Compare experimental insights.** Opt in to Motion Insights. Have an observer time a set and compare the reported wrist-based tempo, range and partial arc count with visible motion. Make a manual rep correction and verify that the total changes while the measured samples still describe the original detections.
 9. **Check accessibility.** Try VoiceOver, larger text and Reduce Motion. Verify that set number, rep goal, rest remaining and all controls are reachable on both devices.
+10. **Switch counting modes.** Choose **Count Manually** from calibration, then log a set. Repeat by switching during an automatic set and confirm the current count is preserved. Finish, sync and check that mixed sets do not offer a whole-set sensor comparison. Try a routine containing a manual press or row and an automatic exercise.
+11. **Replay a missed rep.** Enable Debug trace capture and repeat the [physical rep-count trials](EXERCISE-VALIDATION.md). Check that replay shows the same detections as the Watch when using the same build and curl settings.
 
 | Device, OS and wrist | Exercise and settings | Manual reps | Detected reps | Partial arcs, missed reps, extra counts and notes |
 | --- | --- | ---: | ---: | --- |
