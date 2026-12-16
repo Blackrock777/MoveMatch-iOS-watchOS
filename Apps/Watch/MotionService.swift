@@ -72,7 +72,9 @@ final class MotionService {
     }
 
     func finishTrace() {
-        if let trace, !trace.samples.isEmpty { print(trace.serialized()) }
+        if let trace, !trace.samples.isEmpty {
+            try? FileHandle.standardOutput.write(contentsOf: Data((trace.serialized() + "\n").utf8))
+        }
         trace = nil
     }
     #endif

@@ -14,6 +14,8 @@ Open **Today → Exercise Guide** on iPhone. Each movement has an offline illust
 
 The motion exercises use calibrated gravity and signed gyroscope travel. During calibration, hold each position steady. During the set, move continuously and return to the start on each repetition. Select the intended exercise manually. Similar wrist trajectories can register as the chosen movement. The squat, shoulder press and row use manual logging where wrist orientation gives insufficient evidence about the movement.
 
+For curl debugging, start with three repetitions using the grip shown in the guide. The curl detector compares the gyroscope with the change in the projected gravity angle, so a wrist turn can change the measured gyro axis without erasing a valid rep. It skips isolated bad samples and discards the candidate if usable motion is absent for more than 200 ms. Test the same motion and grip on each wrist before using the results as an accuracy claim.
+
 ## Compare detections on hardware
 
 1. Put the Watch on the arm doing the movement. Use one set with a goal above the reference count so a target-triggered rest cannot cut off the trial. Calibrate with the same wrist orientation you plan to use for the set.

@@ -107,12 +107,23 @@ public struct CurlCalibration: Sendable {
     }
 
     public func measurement(gravity: Vector3) -> (progress: Double, offPlane: Double)? {
-        guard let unit = gravity.unit else { return nil }
-        let degrees = atan2(unit.dot(tangent), unit.dot(bottom)) * 180 / .pi
-        return (degrees / rangeDegrees, abs(unit.dot(normal)))
+        guard let reading = measurement(gravity: gravity, rotation: .zero) else { return nil }
+        return (reading.progress, reading.offPlane)
     }
 
-    func angularVelocity(_ rotation: Vector3) -> Double { -rotation.dot(normal) }
+    func measurement(gravity: Vector3, rotation: Vector3) -> (progress: Double, offPlane: Double, velocity: Double)? {
+        guard let unit = gravity.unit else { return nil }
+        let x = unit.dot(bottom)
+        let y = unit.dot(tangent)
+        let radiusSquared = x * x + y * y
+        guard radiusSquared > 0.001 else { return nil }
+        let degrees = atan2(y, x) * 180 / .pi
+        // Differentiate the projected gravity angle in the rotating Watch frame.
+        // Rotation about gravity cancels out even when the wrist leaves the calibrated plane.
+        let change = unit.cross(rotation)
+        let velocity = (x * change.dot(tangent) - y * change.dot(bottom)) / radiusSquared
+        return (degrees / rangeDegrees, abs(unit.dot(normal)), velocity)
+    }
 }
 
 public struct CurlTuning: Equatable, Sendable {
@@ -122,7 +133,7 @@ public struct CurlTuning: Equatable, Sendable {
     public var minimumDuration: TimeInterval = 0.65
     public var maximumDuration: TimeInterval = 8
     public var smoothingTime: TimeInterval = 0.075
-    public var maximumOffPlane = 0.50
+    public var maximumOffPlane = 0.64
 
     public init() {}
 }
@@ -137,6 +148,7 @@ public struct CurlDetector: Sendable {
     public private(set) var phase: Phase = .seekBottom
     public private(set) var progress: Double?
     private var previousTime: TimeInterval?
+    private var lastUsableTime: TimeInterval?
     private var startedAt: TimeInterval?
     private var raisedAt: TimeInterval?
     private var bottomSince: TimeInterval?
@@ -155,18 +167,22 @@ public struct CurlDetector: Sendable {
         let delta = sample.time - (previousTime ?? sample.time)
         if previousTime != nil, delta <= 0 { return false }
         previousTime = sample.time
-        if delta > 0.25 { disarm() }
+        let gap = sample.time - (lastUsableTime ?? sample.time)
+        if gap > 0.20 { disarm() }
 
-        guard let reading = calibration.measurement(gravity: sample.gravity),
+        guard let reading = calibration.measurement(gravity: sample.gravity, rotation: sample.rotation),
               reading.offPlane <= tuning.maximumOffPlane,
               reading.progress >= -0.5, reading.progress <= 1.65,
               sample.rotation.length < 6, sample.acceleration.length < 1.2 else {
-            disarm()
+            // A brief jolt should not discard a full curl. The gap check still
+            // breaks the candidate if usable motion does not resume promptly.
+            bottomSince = nil
             return false
         }
+        lastUsableTime = sample.time
 
         // A time-based low-pass filter behaves similarly at 25 Hz and 50 Hz.
-        let alpha = 1 - exp(-delta / max(0.001, tuning.smoothingTime))
+        let alpha = 1 - exp(-gap / max(0.001, tuning.smoothingTime))
         let filtered = progress.map { $0 + alpha * (reading.progress - $0) } ?? reading.progress
         progress = filtered
 
@@ -181,7 +197,7 @@ public struct CurlDetector: Sendable {
             bottomSince = nil
         }
         let settled = bottomSince.map { sample.time - $0 >= 0.10 } ?? false
-        let rotation = calibration.angularVelocity(sample.rotation) * delta
+        let rotation = reading.velocity * min(delta, 0.05)
         let requiredTravel = calibration.rangeDegrees * .pi / 180 * 0.20
 
         switch phase {
@@ -233,5 +249,6 @@ public struct CurlDetector: Sendable {
         startedAt = nil
         raisedAt = nil
         bottomSince = nil
+        lastUsableTime = nil
     }
 }
