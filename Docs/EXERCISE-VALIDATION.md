@@ -12,9 +12,9 @@ Open **Today → Exercise Guide** on iPhone. Each movement has an offline illust
 | Dumbbell shoulder press | Tap **Add Rep** on Watch | Confirm manual counting and notes in the iPhone exercise guide |
 | Single-arm dumbbell row | Tap **Add Rep** on Watch | Use a separate set for each side. Check exercise history and routine transitions |
 
-The motion exercises use calibrated gravity and signed gyroscope travel. During calibration, hold each position steady. During the set, move continuously and return to the start on each repetition. Select the intended exercise manually. Similar wrist trajectories can register as the chosen movement. The squat, shoulder press and row use manual logging where wrist orientation gives insufficient evidence about the movement.
+The motion exercises compare gravity with both calibrated poses in three dimensions. The gyroscope must support movement toward the raised pose and back toward the start. Each exercise has its own pose thresholds and timing, and a curved wrist path can still qualify. Select the intended exercise manually. Similar wrist trajectories can register as the chosen movement. The squat, shoulder press and row use manual logging where wrist orientation gives insufficient evidence about the movement.
 
-For curl debugging, start with three independently counted repetitions using the grip shown in the guide. The curl detector compares gravity with both calibrated poses in three dimensions. The gyroscope must also support movement toward the raised pose and back toward the start. The path can curve as the wrist turns. The detector skips isolated bad samples and discards the candidate if usable motion is absent for more than 200 ms.
+Start with three independently counted repetitions. Hold each pose steady during calibration. During the set, move continuously and return to the start on each rep. Try partial reps and ordinary reaching in a separate set. The detectors skip isolated bad samples and discard a candidate if usable motion is absent for more than 200 ms.
 
 ## Compare detections on hardware
 

@@ -124,7 +124,7 @@ final class ExerciseLibraryTests: XCTestCase {
     }
 
     func testDebugTraceRoundTripsAndReplaysUsingTheSameDetector() throws {
-        var fixture = try FrontRaiseTrace(sign: -1, hz: 40)
+        var fixture = try ArmPathFixture(sign: -1, hz: 40)
         fixture.feed(position: 0, speed: 0)
         fixture.rep(duration: 1.8, peak: 0.53)
         fixture.rep(duration: 1.8, peak: 0.91, wristTurn: 0.28)
@@ -198,7 +198,7 @@ extension ExerciseLibraryTests {
     func testFrontRaiseCountsCurvedTravelBetweenBothCalibratedPoses() throws {
         for sign in [-1.0, 1.0] {
             for hz in [25.0, 40.0, 50.0] {
-                var trace = try FrontRaiseTrace(sign: sign, hz: hz)
+                var trace = try ArmPathFixture(sign: sign, hz: hz)
                 trace.feed(position: 0, speed: 0)
                 for _ in 0..<3 {
                     trace.curvedRep(duration: 2.6, tilt: 0.95)
@@ -208,11 +208,53 @@ extension ExerciseLibraryTests {
         }
     }
 
+    func testLateralRaiseCountsACurvedPathAndSkipsAnIsolatedJolt() throws {
+        for sign in [-1.0, 1.0] {
+            var trace = try ArmPathFixture(sign: sign, hz: 40, exercise: .lateralRaise)
+            trace.feed(position: 0, speed: 0)
+            trace.curvedRep(duration: 2.5, tilt: 0.75, peak: 0.60)
+            XCTAssertEqual(trace.reps, 0)
+            trace.curvedRep(duration: 2.5, tilt: 0.75)
+            trace.curvedRep(duration: 2.5, tilt: 0.75, impact: true)
+            XCTAssertEqual(trace.reps, 2, "Wrist \(sign)")
+        }
+    }
+
+    func testKickbackRequiresBothPosesButToleratesACurvedForearmPath() throws {
+        for sign in [-1.0, 1.0] {
+            for hz in [25.0, 50.0] {
+                var trace = try ArmPathFixture(sign: sign, hz: hz, exercise: .tricepsKickback)
+                trace.feed(position: 0, speed: 0)
+                trace.curvedRep(duration: 2.65, tilt: 0.70, peak: 0.63)
+                XCTAssertEqual(trace.reps, 0)
+                for _ in 0..<3 {
+                    trace.curvedRep(duration: 2.65, tilt: 0.70)
+                }
+                XCTAssertEqual(trace.reps, 3, "Wrist \(sign), rate \(hz) Hz")
+            }
+        }
+    }
+
+    func testKickbackDoesNotCompleteAcrossALossOfMotionSamples() throws {
+        var trace = try ArmPathFixture(sign: 1, hz: 40, exercise: .tricepsKickback)
+        trace.feed(position: 0, speed: 0)
+        for step in 1...40 {
+            trace.feed(position: Double(step) / 40, speed: trace.arc)
+        }
+        trace.time += 0.45
+        for step in (0..<40).reversed() {
+            trace.feed(position: Double(step) / 40, speed: -trace.arc)
+        }
+        XCTAssertEqual(trace.reps, 0)
+        trace.curvedRep(duration: 2.65, tilt: 0.70)
+        XCTAssertEqual(trace.reps, 1)
+    }
+
     func testTenContinuousLateralRaisesAndKickbacksAcrossRatesAndWrists() throws {
         for exercise in [Exercise.lateralRaise, .tricepsKickback] {
             for sign in [-1.0, 1.0] {
                 for hz in [25.0, 40.0, 50.0] {
-                    var trace = try FrontRaiseTrace(sign: sign, hz: hz, exercise: exercise)
+                    var trace = try ArmPathFixture(sign: sign, hz: hz, exercise: exercise)
                     trace.feed(position: 0, speed: 0)
                     for index in 0..<10 {
                         trace.rep(duration: [1.65, 2.10, 3.0][index % 3], peak: 0.97, wristTurn: 0.18)
@@ -224,7 +266,7 @@ extension ExerciseLibraryTests {
     }
 
     func testFrontRaiseRejectsUnrelatedGyroAxisAndWrongSign() throws {
-        var trace = try FrontRaiseTrace(sign: 1, hz: 40)
+        var trace = try ArmPathFixture(sign: 1, hz: 40)
         trace.feed(position: 0, speed: 0)
         trace.rep(duration: 1.8, peak: 1, gyroAxis: .init(1, 0, 0))
         trace.rep(duration: 1.8, peak: 1, gyroAxis: .init(0, 0, -1))
@@ -236,7 +278,7 @@ extension ExerciseLibraryTests {
     func testTenContinuousFrontRaisesCountWithoutPausingAtEitherEnd() throws {
         for sign in [-1.0, 1.0] {
             for hz in [25.0, 40.0, 50.0] {
-                var trace = try FrontRaiseTrace(sign: sign, hz: hz)
+                var trace = try ArmPathFixture(sign: sign, hz: hz)
                 trace.feed(position: 0, speed: 0)
                 for index in 0..<10 {
                     trace.rep(duration: [1.50, 1.85, 2.45][index % 3], peak: 0.91, wristTurn: 0.39)
@@ -247,7 +289,7 @@ extension ExerciseLibraryTests {
     }
 
     func testFrontRaiseRejectsAJumpInSignalAndPartialRaises() throws {
-        var trace = try FrontRaiseTrace(sign: 1, hz: 40)
+        var trace = try ArmPathFixture(sign: 1, hz: 40)
         trace.feed(position: 0, speed: 0)
         trace.rep(duration: 1.8, peak: 0.55)
         trace.feed(position: 1, speed: 6.5)
@@ -258,7 +300,7 @@ extension ExerciseLibraryTests {
     }
 
     func testFrontRaiseDiscardsInterruptedCycleAndRecovers() throws {
-        var trace = try FrontRaiseTrace(sign: 1, hz: 40)
+        var trace = try ArmPathFixture(sign: 1, hz: 40)
         trace.feed(position: 0, speed: 0)
         for step in 1...40 {
             trace.feed(position: Double(step) / 40, speed: .pi / 2)
@@ -273,7 +315,7 @@ extension ExerciseLibraryTests {
     }
 }
 
-private struct FrontRaiseTrace {
+private struct ArmPathFixture {
     let sign: Double
     let hz: Double
     let arc: Double

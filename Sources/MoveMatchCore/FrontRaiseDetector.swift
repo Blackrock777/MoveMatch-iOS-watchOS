@@ -55,8 +55,7 @@ public struct FrontRaiseDetector: Sendable {
         let alpha = 1 - exp(-gap / 0.045)
         let filtered = reading.smoothed(from: filteredPoses, alpha: alpha)
         let atStart = filtered.startDistance <= Self.startZone
-        let atTop = filtered.progress >= topThreshold
-            && filtered.endDistance <= min(0.34, 32 / calibration.poses.degrees)
+        let atTop = filtered.progress >= topThreshold && filtered.endDistance <= calibration.crestDistance
         filteredPoses = filtered
         lastUsableTime = sample.time
         progress = filtered.progress
