@@ -111,9 +111,11 @@ public struct CurlCalibration: Sendable {
         let degrees = atan2(unit.dot(tangent), unit.dot(bottom)) * 180 / .pi
         return (degrees / rangeDegrees, abs(unit.dot(normal)))
     }
+
+    func angularVelocity(_ rotation: Vector3) -> Double { -rotation.dot(normal) }
 }
 
-public struct CurlTuning: Sendable {
+public struct CurlTuning: Equatable, Sendable {
     public var bottomThreshold = 0.16
     public var topThreshold = 0.78
     public var hysteresis = 0.09
@@ -139,6 +141,8 @@ public struct CurlDetector: Sendable {
     private var raisedAt: TimeInterval?
     private var bottomSince: TimeInterval?
     private var lastRepAt: TimeInterval?
+    private var riseTravel = 0.0
+    private var returnTravel = 0.0
 
     public init(calibration: CurlCalibration, tuning: CurlTuning = .init()) {
         self.calibration = calibration
@@ -155,7 +159,8 @@ public struct CurlDetector: Sendable {
 
         guard let reading = calibration.measurement(gravity: sample.gravity),
               reading.offPlane <= tuning.maximumOffPlane,
-              reading.progress >= -0.5, reading.progress <= 1.65 else {
+              reading.progress >= -0.5, reading.progress <= 1.65,
+              sample.rotation.length < 6, sample.acceleration.length < 1.2 else {
             disarm()
             return false
         }
@@ -176,6 +181,8 @@ public struct CurlDetector: Sendable {
             bottomSince = nil
         }
         let settled = bottomSince.map { sample.time - $0 >= 0.10 } ?? false
+        let rotation = calibration.angularVelocity(sample.rotation) * delta
+        let requiredTravel = calibration.rangeDegrees * .pi / 180 * 0.20
 
         switch phase {
         case .seekBottom:
@@ -183,20 +190,25 @@ public struct CurlDetector: Sendable {
         case .bottom:
             if filtered >= tuning.bottomThreshold + tuning.hysteresis {
                 startedAt = sample.time
+                riseTravel = max(0, rotation)
+                returnTravel = 0
                 phase = .rising
             }
         case .rising:
-            if settled {
+            riseTravel = max(0, riseTravel + rotation)
+            if filtered <= tuning.bottomThreshold {
                 startedAt = nil
                 phase = .bottom
-            } else if filtered >= tuning.topThreshold {
+            } else if filtered >= tuning.topThreshold, riseTravel >= requiredTravel {
                 raisedAt = sample.time
                 phase = .raised
             }
         case .raised:
+            returnTravel = max(0, returnTravel - rotation)
             if filtered <= tuning.topThreshold - tuning.hysteresis { phase = .falling }
         case .falling:
-            if settled, let startedAt, let raisedAt {
+            returnTravel = max(0, returnTravel - rotation)
+            if filtered <= tuning.bottomThreshold, let startedAt, let raisedAt {
                 let elapsed = sample.time - startedAt
                 let enoughTime = elapsed >= tuning.minimumDuration
                     && raisedAt - startedAt >= 0.16 && sample.time - raisedAt >= 0.20
@@ -204,7 +216,7 @@ public struct CurlDetector: Sendable {
                 self.startedAt = nil
                 self.raisedAt = nil
                 phase = .bottom
-                if enoughTime && cooledDown {
+                if enoughTime && cooledDown && returnTravel >= requiredTravel {
                     lastRepAt = sample.time
                     return true
                 }

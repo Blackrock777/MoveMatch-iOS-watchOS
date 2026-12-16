@@ -168,6 +168,8 @@ struct WatchWorkoutView: View {
             Button(model.calibrationStep.action) { model.calibrationAction() }
                 .buttonStyle(.borderedProminent)
                 .disabled(model.capturing || model.busy || model.status == .paused)
+            Button("Count Manually", systemImage: "hand.tap") { model.useManualCounting() }
+                .disabled(model.busy)
             if model.busy { ProgressView("Starting…") }
             if model.status == .paused {
                 Button("Resume", systemImage: "play.fill") { model.resume() }
@@ -197,11 +199,11 @@ struct WatchWorkoutView: View {
                     .frame(width: typeSize.isAccessibilitySize ? 154 : 124)
                     .padding(.vertical, 4)
                     .frame(maxWidth: .infinity)
-                if model.exercise == .frontRaise, model.status == .running,
-                   model.reps == 0, let cue = model.frontRaiseCue {
-                    Text(frontRaiseInstruction(cue)).font(.caption).foregroundStyle(.secondary)
+                if model.countsWithMotion, model.status == .running,
+                   model.reps == 0, let cue = model.movementCue {
+                    Text(movementInstruction(cue)).font(.caption).foregroundStyle(.secondary)
                 }
-                if !model.exercise.usesMotion, model.status == .running {
+                if !model.countsWithMotion, model.status == .running {
                     HStack {
                         Button("Subtract one rep", systemImage: "minus.circle") { model.correctReps(by: -1) }
                             .labelStyle(.iconOnly)
@@ -231,7 +233,7 @@ struct WatchWorkoutView: View {
                     Button("Pause", systemImage: "pause.fill") { model.pause() }
                 }
                 Button("Finish", systemImage: "stop.fill") { confirmFinish = true }
-                if model.status == .running, model.exercise.usesMotion || model.setPhase != .lifting {
+                if model.status == .running, model.countsWithMotion || model.setPhase != .lifting {
                     HStack(spacing: 12) {
                         Button("Subtract one rep", systemImage: "minus.circle") { model.correctReps(by: -1) }
                             .disabled(model.reps == 0)
@@ -240,16 +242,19 @@ struct WatchWorkoutView: View {
                     .labelStyle(.iconOnly)
                     .font(.headline)
                 }
+                if model.countsWithMotion, model.setPhase == .lifting {
+                    Button("Count Manually", systemImage: "hand.tap") { model.useManualCounting() }
+                }
             }
         }
     }
 
-    private func frontRaiseInstruction(_ cue: FrontRaiseDetector.Cue) -> String {
+    private func movementInstruction(_ cue: MovementDetector.Cue) -> String {
         switch cue {
         case .waitingForSamples: "Waiting for wrist motion"
-        case .returnToStart: "Lower your hand to your thigh"
-        case .liftForward: "Lift straight ahead"
-        case .lowerArm: "Lower your arm to count the rep"
+        case .returnToStart: "Return to your starting pose"
+        case .lift: model.exercise.guide.endPose
+        case .returnToCount: "Return to the start to count the rep"
         case .stayInArc: "Follow the calibrated path"
         }
     }

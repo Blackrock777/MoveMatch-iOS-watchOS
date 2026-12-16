@@ -11,6 +11,7 @@ public struct WorkoutRun: Sendable {
     public private(set) var status = WorkoutStatus.running
     public private(set) var phase = SetPhase.lifting
     public private(set) var endedAt: Date?
+    public private(set) var countsWithMotion: Bool
     private var setIndex = 0
     private var pastSets: [RecordedWorkoutSet] = []
     private var sensorReps = 0
@@ -36,13 +37,15 @@ public struct WorkoutRun: Sendable {
     }
 
     public init(id: UUID = UUID(), startedAt: Date, uptime: TimeInterval,
-                blocks: [WorkoutBlock], routineName: String? = nil) {
+                blocks: [WorkoutBlock], routineName: String? = nil, manualCounting: Bool = false) {
         self.id = id
         self.startedAt = startedAt
         self.runningSince = uptime
         self.routineName = routineName
         let valid = blocks.filter(\.isValid)
-        self.plan = valid.isEmpty ? [.init()] : valid.flatMap { Array(repeating: $0, count: $0.sets) }
+        let plan = valid.isEmpty ? [WorkoutBlock()] : valid.flatMap { Array(repeating: $0, count: $0.sets) }
+        self.plan = plan
+        self.countsWithMotion = plan[0].exercise.usesMotion && !manualCounting
     }
 
     public func elapsed(at uptime: TimeInterval) -> TimeInterval {
@@ -56,7 +59,7 @@ public struct WorkoutRun: Sendable {
 
     /// True only on the first goal crossing in each set, for haptic feedback.
     public mutating func recordRep(at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
-        guard status == .running, phase == .lifting, exercise.usesMotion else { return false }
+        guard status == .running, phase == .lifting, countsWithMotion else { return false }
         sensorReps += 1
         return adjustReps(by: 1, at: uptime)
     }
@@ -105,7 +108,9 @@ public struct WorkoutRun: Sendable {
     public mutating func beginNextSet() {
         guard status == .running, phase == .ready, let nextExercise else { return }
         pastSets.append(currentSet)
-        phase = exercise == nextExercise || !nextExercise.usesMotion ? .lifting : .preparing
+        let changingExercise = exercise != nextExercise
+        if changingExercise { countsWithMotion = nextExercise.usesMotion }
+        phase = changingExercise && countsWithMotion ? .preparing : .lifting
         setIndex += 1
         reps = 0
         sensorReps = 0
@@ -114,13 +119,23 @@ public struct WorkoutRun: Sendable {
     }
 
     public mutating func updateMovementAnalysis(_ result: MovementAnalysisSummary?) {
-        guard status == .running, phase == .lifting else { return }
+        guard status == .running, phase == .lifting, countsWithMotion else { return }
         movementAnalysis = result
     }
 
     public mutating func finishCalibration() {
         guard status == .running, phase == .preparing else { return }
         phase = .lifting
+    }
+
+    @discardableResult
+    public mutating func useManualCounting() -> Bool {
+        guard countsWithMotion, status == .running || status == .paused,
+              phase == .lifting || phase == .preparing else { return false }
+        countsWithMotion = false
+        phase = .lifting
+        movementAnalysis = nil
+        return true
     }
 
     public mutating func pause(at uptime: TimeInterval) {
@@ -177,7 +192,7 @@ public struct WorkoutRun: Sendable {
 
     private var currentSet: RecordedWorkoutSet {
         .init(position: setPosition, exercise: exercise, targetReps: targetReps, reps: reps,
-              movementAnalysis: movementAnalysis, sensorReps: exercise.usesMotion ? sensorReps : nil)
+              movementAnalysis: movementAnalysis, sensorReps: countsWithMotion ? sensorReps : nil)
     }
 
     private mutating func clearRest() {

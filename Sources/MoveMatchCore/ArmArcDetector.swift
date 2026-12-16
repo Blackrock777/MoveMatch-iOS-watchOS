@@ -6,11 +6,11 @@ public enum ArmArcStyle: Sendable {
     fileprivate var settings: Settings {
         switch self {
         case .lateralRaise:
-            .init(calibration: 45...112, offPlane: 0.42, crest: 0.80, hold: 0.12, minimumDuration: 1.05)
+            .init(calibration: 45...112, offPlane: 0.42, crest: 0.84, minimumDuration: 0.75)
         case .frontRaise:
-            .init(calibration: 42...120, offPlane: 0.56, crest: 0.72, hold: 0, minimumDuration: 0.31)
+            .init(calibration: 42...120, offPlane: 0.56, crest: 0.72, minimumDuration: 0.31)
         case .tricepsKickback:
-            .init(calibration: 50...115, offPlane: 0.39, crest: 0.76, hold: 0.10, minimumDuration: 0.95)
+            .init(calibration: 50...115, offPlane: 0.39, crest: 0.79, minimumDuration: 0.70)
         }
     }
 
@@ -18,7 +18,6 @@ public enum ArmArcStyle: Sendable {
         let calibration: ClosedRange<Double>
         let offPlane: Double
         let crest: Double
-        let hold: TimeInterval
         let minimumDuration: TimeInterval
     }
 }
@@ -53,7 +52,7 @@ public struct ArmArcCalibration: Sendable {
     }
 }
 
-/// Counts a calibrated arm arc with a stable endpoint and matching gyro travel in both directions.
+/// Counts a continuous arm arc with signed rotation on the way out and back.
 public struct ArmArcDetector: Sendable {
     public enum Phase: String, Sendable {
         case seekingBottom, atBottom, lifting, crest, lowering
@@ -65,8 +64,6 @@ public struct ArmArcDetector: Sendable {
     public private(set) var phase: Phase = .seekingBottom
 
     private var previousTime: TimeInterval?
-    private var bottomSince: TimeInterval?
-    private var crestSince: TimeInterval?
     private var leftBottomAt: TimeInterval?
     private var leftCrestAt: TimeInterval?
     private var outwardRotation = 0.0
@@ -90,7 +87,7 @@ public struct ArmArcDetector: Sendable {
             return false
         }
 
-        let alpha = 1 - exp(-delta / 0.10)
+        let alpha = 1 - exp(-delta / 0.065)
         let position = progress.map { $0 + alpha * (reading.progress - $0) } ?? reading.progress
         progress = position
         if let leftBottomAt, sample.time - leftBottomAt > 8 {
@@ -98,12 +95,7 @@ public struct ArmArcDetector: Sendable {
             return false
         }
 
-        if position <= 0.16 && abs(reading.velocity) < 0.9 {
-            if bottomSince == nil { bottomSince = sample.time }
-        } else {
-            bottomSince = nil
-        }
-        let atBottom = bottomSince.map { sample.time - $0 >= 0.12 } ?? false
+        let atBottom = position <= 0.19
 
         switch phase {
         case .seekingBottom:
@@ -116,16 +108,15 @@ public struct ArmArcDetector: Sendable {
         case .lifting:
             if atBottom {
                 resetCandidate()
+                phase = .atBottom
             } else {
                 outwardRotation = max(0, outwardRotation + reading.velocity * delta)
-                if position >= topThreshold, abs(reading.velocity) <= 1.25, outwardRotation >= calibration.arc * 0.32 {
-                    if crestSince == nil { crestSince = sample.time }
-                    if let crestSince, sample.time - crestSince >= calibration.settings.hold { phase = .crest }
-                } else {
-                    crestSince = nil
+                if position >= topThreshold, outwardRotation >= calibration.arc * 0.32 {
+                    phase = .crest
                 }
             }
         case .crest:
+            returnRotation = max(0, returnRotation - reading.velocity * delta)
             if position <= topThreshold - 0.10 {
                 leftCrestAt = sample.time
                 phase = .lowering
@@ -147,8 +138,6 @@ public struct ArmArcDetector: Sendable {
     private mutating func resetCandidate() {
         phase = .seekingBottom
         progress = nil
-        bottomSince = nil
-        crestSince = nil
         leftBottomAt = nil
         leftCrestAt = nil
         outwardRotation = 0
