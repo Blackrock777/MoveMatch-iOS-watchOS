@@ -1,7 +1,7 @@
 import Foundation
 
 /// A front raise can reverse smoothly at both ends. Count a full traversal of
-/// the calibrated arc without requiring a hold or rotation around a fixed axis.
+/// the calibrated arc without requiring a hold or a fixed Watch axis.
 public struct FrontRaiseDetector: Sendable {
     public enum Cue: String, Sendable {
         case waitingForSamples, returnToStart, liftForward, lowerArm, stayInArc
@@ -58,8 +58,8 @@ public struct FrontRaiseDetector: Sendable {
         lastUsableTime = sample.time
         progress = position
 
-        // The gyro confirms wrist motion on each leg. Gravity supplies direction.
-        let rotation = speed * min(delta, 0.05)
+        // Signed travel rejects rotation about an unrelated axis and is relative to calibration.
+        let rotation = reading.velocity * min(delta, 0.05)
         switch phase {
         case .seekingStart:
             if position <= Self.startZone { phase = .ready }
@@ -71,7 +71,7 @@ public struct FrontRaiseDetector: Sendable {
             } else if sample.time - rise.start > 8 {
                 phase = .seekingStart
             } else {
-                rise.rotation += rotation
+                rise.rotation = max(0, rise.rotation + rotation)
                 if position >= topThreshold, sample.time - rise.start >= 0.12, rise.rotation >= 0.16 {
                     phase = .returning(.init(start: sample.time))
                 } else {
@@ -82,7 +82,7 @@ public struct FrontRaiseDetector: Sendable {
             if sample.time - lowering.start > 8 {
                 phase = position <= Self.startZone ? .ready : .seekingStart
             } else {
-                lowering.rotation += rotation
+                lowering.rotation = max(0, lowering.rotation - rotation)
                 if position <= Self.startZone {
                     phase = .ready
                     cue = .liftForward

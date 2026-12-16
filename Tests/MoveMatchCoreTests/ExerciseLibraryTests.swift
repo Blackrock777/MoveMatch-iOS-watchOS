@@ -60,6 +60,97 @@ final class ExerciseLibraryTests: XCTestCase {
         XCTAssertEqual(set.sensorReps, 2)
         XCTAssertEqual(set.reps, 1)
     }
+
+    func testSwitchToManualKeepsLoggedCountAndSkipsMotionForFollowingSets() throws {
+        var run = WorkoutRun(startedAt: .now, uptime: 0, blocks: [
+            .init(exercise: .frontRaise, sets: 2, reps: 2, restSeconds: 0),
+            .init(exercise: .bicepCurl, reps: 1)
+        ])
+        XCTAssertFalse(run.recordRep(at: 1))
+        XCTAssertTrue(run.useManualCounting())
+        XCTAssertEqual(run.reps, 1)
+        XCTAssertFalse(run.recordRep(at: 2))
+        XCTAssertEqual(run.reps, 1)
+        XCTAssertTrue(run.adjustReps(by: 1, at: 2))
+        run.beginNextSet()
+        XCTAssertFalse(run.countsWithMotion)
+        XCTAssertEqual(run.phase, .lifting)
+        XCTAssertFalse(run.adjustReps(by: 1, at: 3))
+        XCTAssertTrue(run.adjustReps(by: 1, at: 4))
+        run.beginNextSet()
+        XCTAssertTrue(run.countsWithMotion)
+        XCTAssertEqual(run.phase, .preparing)
+        run.finishCalibration()
+        XCTAssertTrue(run.recordRep(at: 5))
+        run.finish(at: .now, uptime: 6)
+        let summary = try XCTUnwrap(run.complete(averageHeartRate: nil, activeEnergy: nil))
+        XCTAssertEqual(summary.recordedSets.map(\.reps), [2, 2, 1])
+        XCTAssertEqual(summary.recordedSets.map(\.sensorReps), [nil, nil, 1])
+    }
+
+    func testManualCountingCanBypassAnInitialOrLaterCalibrationEvenWhenPaused() {
+        var run = WorkoutRun(startedAt: .now, uptime: 0, blocks: [
+            .init(exercise: .frontRaise, reps: 1, restSeconds: 0),
+            .init(exercise: .lateralRaise, reps: 1)
+        ], manualCounting: true)
+        XCTAssertFalse(run.countsWithMotion)
+        XCTAssertTrue(run.adjustReps(by: 1, at: 1))
+        run.beginNextSet()
+        XCTAssertEqual(run.phase, .preparing)
+        run.pause(at: 2)
+        XCTAssertTrue(run.useManualCounting())
+        XCTAssertEqual(run.status, .paused)
+        XCTAssertEqual(run.phase, .lifting)
+        run.resume(at: 3)
+        XCTAssertTrue(run.adjustReps(by: 1, at: 4))
+    }
+
+    func testNewManualExercisesRoundTripInRoutinesAndWorkoutHistory() throws {
+        for exercise in [Exercise.dumbbellShoulderPress, .singleArmDumbbellRow] {
+            let block = WorkoutBlock(exercise: exercise, reps: 1)
+            XCTAssertEqual(try JSONDecoder().decode(WorkoutBlock.self, from: JSONEncoder().encode(block)), block)
+            XCTAssertNil(MovementCalibration(exercise: exercise, bottom: .init(1, 0, 0), top: .init(0, 1, 0)))
+            var run = WorkoutRun(startedAt: .now, uptime: 0, blocks: [block])
+            XCTAssertFalse(run.countsWithMotion)
+            XCTAssertFalse(run.recordRep(at: 1))
+            XCTAssertTrue(run.adjustReps(by: 1, at: 2))
+            run.finish(at: .now, uptime: 3)
+            let summary = try XCTUnwrap(run.complete(averageHeartRate: nil, activeEnergy: nil))
+            let decoded = try JSONDecoder().decode(WorkoutSummary.self, from: JSONEncoder().encode(summary))
+            XCTAssertEqual(decoded.exercises, [exercise])
+            XCTAssertEqual(decoded.reps, 1)
+            XCTAssertNil(decoded.recordedSets.first?.sensorReps)
+        }
+    }
+
+    func testDebugTraceRoundTripsAndReplaysUsingTheSameDetector() throws {
+        var fixture = try FrontRaiseTrace(sign: -1, hz: 40)
+        fixture.feed(position: 0, speed: 0)
+        fixture.rep(duration: 1.8, peak: 0.53)
+        fixture.rep(duration: 1.8, peak: 0.91, wristTurn: 0.28)
+        let log = "Unrelated output\n[Xcode] " + fixture.recording.serialized()
+        let recordings = try MotionTrace.read(from: log + "\n" + log)
+        XCTAssertEqual(recordings.count, 2)
+        let trace = try XCTUnwrap(recordings.first)
+        XCTAssertEqual(trace.exercise, .frontRaise)
+        XCTAssertEqual(trace.samples.count, fixture.recording.samples.count)
+        XCTAssertEqual(trace.samples.first?.time, 0)
+        XCTAssertEqual(trace.samples.last?.gravity, fixture.recording.samples.last?.gravity)
+        XCTAssertEqual(try trace.replay().count, 1)
+        XCTAssertEqual(try trace.replay().count, fixture.reps)
+        XCTAssertThrowsError(try MotionTrace.read(from: log.replacingOccurrences(of: "MMTRACE,end,complete", with: "")))
+    }
+
+    func testDebugTraceLabelsCaptureLimit() throws {
+        var trace = MotionTrace(exercise: .frontRaise, bottom: .init(1, 0, 0), top: .init(0, 1, 0))
+        for index in 0..<4_501 {
+            trace.append(.init(time: Double(index) / 40, gravity: .init(1, 0, 0)))
+        }
+        let decoded = try XCTUnwrap(MotionTrace.read(from: trace.serialized()).first)
+        XCTAssertTrue(decoded.truncated)
+        XCTAssertEqual(decoded.samples.count, 4_500)
+        XCTAssertTrue(try decoded.replay().isEmpty)
+    }
 }
 
 private struct ArcTrace {
@@ -104,6 +195,31 @@ private struct ArcTrace {
 }
 
 extension ExerciseLibraryTests {
+    func testTenContinuousLateralRaisesAndKickbacksAcrossRatesAndWrists() throws {
+        for exercise in [Exercise.lateralRaise, .tricepsKickback] {
+            for sign in [-1.0, 1.0] {
+                for hz in [25.0, 40.0, 50.0] {
+                    var trace = try FrontRaiseTrace(sign: sign, hz: hz, exercise: exercise)
+                    trace.feed(position: 0, speed: 0)
+                    for index in 0..<10 {
+                        trace.rep(duration: [1.65, 2.10, 3.0][index % 3], peak: 0.97, wristTurn: 0.18)
+                    }
+                    XCTAssertEqual(trace.reps, 10, "\(exercise.name), wrist \(sign), \(hz) Hz")
+                }
+            }
+        }
+    }
+
+    func testFrontRaiseRejectsUnrelatedGyroAxisAndWrongSign() throws {
+        var trace = try FrontRaiseTrace(sign: 1, hz: 40)
+        trace.feed(position: 0, speed: 0)
+        trace.rep(duration: 1.8, peak: 1, gyroAxis: .init(1, 0, 0))
+        trace.rep(duration: 1.8, peak: 1, gyroAxis: .init(0, 0, -1))
+        XCTAssertEqual(trace.reps, 0)
+        trace.rep(duration: 1.8, peak: 1, wristTurn: 0.25)
+        XCTAssertEqual(trace.reps, 1)
+    }
+
     func testTenContinuousFrontRaisesCountWithoutPausingAtEitherEnd() throws {
         for sign in [-1.0, 1.0] {
             for hz in [25.0, 40.0, 50.0] {
@@ -147,35 +263,42 @@ extension ExerciseLibraryTests {
 private struct FrontRaiseTrace {
     let sign: Double
     let hz: Double
+    let arc: Double
     var time = 0.0
     var detector: MovementDetector
+    var recording: MotionTrace
     var reps = 0
 
-    init(sign: Double, hz: Double) throws {
+    init(sign: Double, hz: Double, exercise: Exercise = .frontRaise) throws {
         self.sign = sign
         self.hz = hz
+        arc = exercise == .tricepsKickback ? .pi / 3 : .pi / 2
         let calibration = try XCTUnwrap(MovementCalibration(
-            exercise: .frontRaise, bottom: .init(1, 0, 0), top: .init(0, sign, 0)
+            exercise: exercise, bottom: .init(1, 0, 0), top: .init(cos(arc), sign * sin(arc), 0)
         ))
         detector = calibration.detector()
+        recording = .init(exercise: exercise, bottom: .init(1, 0, 0), top: .init(cos(arc), sign * sin(arc), 0))
     }
 
-    mutating func rep(duration: Double, peak: Double, wristTurn: Double = 0) {
+    mutating func rep(duration: Double, peak: Double, wristTurn: Double = 0, gyroAxis: Vector3? = nil) {
         let steps = Int(duration * hz)
         for step in 1...steps {
             let phase = Double(step) / Double(steps) * 2 * .pi
             let position = peak * (1 - cos(phase)) / 2
-            let speed = peak * .pi * .pi / (2 * duration) * sin(phase)
-            feed(position: position, speed: speed, tilt: wristTurn * sin(phase / 2))
+            let speed = peak * arc * .pi / duration * sin(phase)
+            feed(position: position, speed: speed, tilt: wristTurn * sin(phase / 2), gyroAxis: gyroAxis)
         }
     }
 
-    mutating func feed(position: Double, speed: Double, tilt: Double = 0) {
+    mutating func feed(position: Double, speed: Double, tilt: Double = 0, gyroAxis: Vector3? = nil) {
         time += 1 / hz
-        let angle = position * .pi / 2
+        let angle = position * arc
         let inPlane = sqrt(1 - tilt * tilt)
         let gravity = Vector3(inPlane * cos(angle), sign * inPlane * sin(angle), tilt)
-        let rotation = Vector3(speed * tilt, 0, -sign * speed * inPlane)
-        if detector.ingest(.init(time: time, gravity: gravity, rotation: rotation)) { reps += 1 }
+        let rotation = gyroAxis.map { Vector3(speed * $0.x, speed * $0.y, -sign * speed * $0.z) }
+            ?? Vector3(speed * tilt, 0, -sign * speed * inPlane)
+        let sample = MotionSample(time: time, gravity: gravity, rotation: rotation)
+        recording.append(sample)
+        if detector.ingest(sample) { reps += 1 }
     }
 }

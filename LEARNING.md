@@ -24,15 +24,17 @@ flowchart LR
 
 An accelerometer measures linear acceleration. The raw signal includes gravity. A gyroscope measures angular velocity around the Watch’s axes. Core Motion combines sensor readings to return a gravity vector, user acceleration with gravity removed, attitude, rotation rate and sensor timestamps. The app samples at 40 Hz by default. During calibration, acceleration and rotation help it wait for a steady wrist before capturing each pose. [Apple’s guide to processed motion](https://developer.apple.com/documentation/coremotion/getting-processed-device-motion-data)
 
-**Bicep Curl** uses the original detector. Its calibration maps an arm-down pose and a curled pose to a signed gravity arc. A low-pass filter smooths the estimate. The detector follows bottom, rising, raised, falling and bottom. Different thresholds for entering and leaving the top prevent repeated counting near the boundary. Duration and gap checks reject some accidental movements.
+**Bicep Curl** calibrates an arm-down pose and a curled pose to a signed gravity arc. A low-pass filter smooths the estimate. The detector follows bottom, rising, raised, falling and bottom. Different thresholds for entering and leaving the top prevent repeated counting near the boundary. Duration and gap checks reject some accidental movements. The gyroscope must also show travel in the expected direction on the way up and back.
 
-**Lateral Raise (Experimental)** calibrates an arm-down pose and a sideways raise with a steady wrist. The detector checks a narrower calibration angle, waits for a stable crest and integrates angular velocity in both directions along the learned plane. This combination rejects several synthetic half raises and inconsistent traces. Similar wrist rotations can still imitate either exercise. The sensor observes the Watch’s motion, so calibration cannot isolate the shoulder or elbow.
+**Lateral Raise and Triceps Kickback (Experimental)** share an arm-arc tracker with distinct settings for each exercise. After calibration, it checks that gravity reaches the target zone and integrates angular velocity in both directions along the learned plane. No pause at the top or bottom is required during a rep. Similar wrist rotations can imitate either exercise. The sensor observes the Watch’s motion, so calibration cannot isolate the shoulder or elbow.
 
-The arm-arc detector also handles **Front Raise** and **Triceps Kickback** with separately tuned starting ranges, crest thresholds and steadiness checks. **Bodyweight Squat** uses manual logging and skips wrist calibration. The iPhone exercise guide draws original poses from joint positions. Workout summaries store raw sensor counts separately from the logged counts so corrections cannot hide a count difference. [Physical validation steps](Docs/EXERCISE-VALIDATION.md)
+**Front Raise (Experimental)** uses a separate tracker with a wider allowance for off-plane motion. Its gyroscope check now measures signed travel around the calibrated plane. **Bodyweight Squat**, **Dumbbell Shoulder Press** and **Single-Arm Dumbbell Row** use manual logging and skip wrist calibration. The iPhone exercise guide draws original poses from joint positions. Workout summaries store raw sensor counts separately from logged counts for fully automatic sets. [Physical validation steps](Docs/EXERCISE-VALIDATION.md)
 
 ## From reps to sets
 
 A `WorkoutBlock` gives one exercise, set count, rep target and rest duration. `WorkoutRun` turns those blocks into an ordered series. On an intermediate goal the Watch stops sampling and starts rest. Rest expiry makes the next set ready, and pressing the button begins it. Exercise changes require calibration again. Manual corrections below an auto-completed goal reopen that set. Haptics for the same set goal occur once.
+
+**Count Manually** lets you skip calibration or switch during a set while keeping your logged reps. The mode stays active for consecutive sets of that exercise. A mixed sensor and manual set is excluded from automatic count comparisons because the sensor observed only part of it.
 
 Workout time uses device uptime, includes programmed rest and excludes explicit pauses. Rest uses the same monotonic clock, so a change to the device’s wall clock does not jump the countdown. The phone uses the Watch’s most recent deadline for the live countdown and shows the last received data when updates are delayed.
 
@@ -41,6 +43,8 @@ Workout time uses device uptime, includes programmed rest and excludes explicit 
 The optional observer reads the detector’s progress without deciding whether a rep counts. It estimates the time from the first meaningful departure to the detector’s confirmed finish. The highest measured wrist angle splits that interval into up and down tempo. Per-set values include average range relative to calibration and the spread between the smallest and largest measured peak. An observed partial arc is a meaningful departure and return that stayed below the raise threshold. Noise, gaps and interrupted candidates are excluded where the observer can identify them.
 
 These values use detector timing and sensor observations before any correction to logged repetitions. They do not measure joint angles or exercise form, and cannot assess injury risk or medical conditions. MoveMatch retains the aggregates only when Motion Insights is enabled. Raw samples are never stored by the production workout flow.
+
+A Watch Debug build has an opt-in console recorder. It logs the two calibration poses, relative sample times, gravity, user acceleration and rotation rate when a segment ends. The Mac replay tool runs those samples through the same shared detector, so a missed rep can be reproduced without guessing what the wrist did. An independent tally and timestamps still establish what actually happened. [Capture and replay instructions](Docs/EXERCISE-VALIDATION.md#replay-an-actual-tracking-segment)
 
 ## HealthKit and independence
 

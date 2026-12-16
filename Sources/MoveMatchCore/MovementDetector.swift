@@ -15,7 +15,7 @@ public enum MovementCalibration: Sendable {
             self = .frontRaise(calibration)
         case .tricepsKickback:
             self.init(style: .tricepsKickback, bottom: bottom, top: top)
-        case .bodyweightSquat:
+        case .bodyweightSquat, .dumbbellShoulderPress, .singleArmDumbbellRow:
             return nil
         }
     }
@@ -35,6 +35,10 @@ public enum MovementCalibration: Sendable {
 }
 
 public enum MovementDetector: Sendable {
+    public enum Cue: Equatable, Sendable {
+        case waitingForSamples, returnToStart, lift, returnToCount, stayInArc
+    }
+
     case curl(CurlDetector)
     case frontRaise(FrontRaiseDetector)
     case armArc(ArmArcDetector)
@@ -63,9 +67,29 @@ public enum MovementDetector: Sendable {
         }
     }
 
-    public var frontRaiseCue: FrontRaiseDetector.Cue? {
-        guard case .frontRaise(let detector) = self else { return nil }
-        return detector.cue
+    public var cue: Cue {
+        switch self {
+        case .curl(let detector):
+            switch detector.phase {
+            case .seekBottom: .returnToStart
+            case .bottom, .rising: .lift
+            case .raised, .falling: .returnToCount
+            }
+        case .frontRaise(let detector):
+            switch detector.cue {
+            case .waitingForSamples: .waitingForSamples
+            case .returnToStart: .returnToStart
+            case .liftForward: .lift
+            case .lowerArm: .returnToCount
+            case .stayInArc: .stayInArc
+            }
+        case .armArc(let detector):
+            switch detector.phase {
+            case .seekingBottom: .returnToStart
+            case .atBottom, .lifting: .lift
+            case .crest, .lowering: .returnToCount
+            }
+        }
     }
 
     public mutating func ingest(_ sample: MotionSample) -> Bool {

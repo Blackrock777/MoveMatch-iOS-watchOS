@@ -35,6 +35,16 @@ public extension Exercise {
                   setup: "Stand with feet about shoulder-width apart and your weight balanced across both feet.",
                   movement: "Bend your hips and knees to sit down and back to a comfortable depth. Let your knees follow your toes.",
                   finish: "Press through your feet to stand tall. Tap Add Rep on Apple Watch.")
+        case .dumbbellShoulderPress:
+            .init(equipment: "Dumbbells", startPose: "Weights at shoulders", endPose: "Press overhead",
+                  setup: "Sit or stand tall. Hold the dumbbells at shoulder height with your forearms upright.",
+                  movement: "Press the dumbbells overhead without leaning back.",
+                  finish: "Lower the dumbbells to shoulder height. Tap Add Rep on Apple Watch.")
+        case .singleArmDumbbellRow:
+            .init(equipment: "Dumbbell and bench", startPose: "Arm hanging", endPose: "Pull toward hip",
+                  setup: "Support yourself on a bench with your free hand. Let the working arm hang below your shoulder.",
+                  movement: "Pull your elbow back toward your hip while keeping your torso still.",
+                  finish: "Lower the dumbbell to the start. Tap Add Rep on Apple Watch and use a separate set for each side.")
         }
     }
 }

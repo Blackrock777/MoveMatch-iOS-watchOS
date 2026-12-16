@@ -25,6 +25,8 @@ struct ExerciseAnimation: View {
             case .lateralRaise: lateral(in: drawing)
             case .tricepsKickback: kickback(in: drawing)
             case .bodyweightSquat: squat(in: drawing)
+            case .dumbbellShoulderPress: shoulderPress(in: drawing)
+            case .singleArmDumbbellRow: row(in: drawing)
             }
         }
         .aspectRatio(1.13, contentMode: .fit)
@@ -99,6 +101,34 @@ struct ExerciseAnimation: View {
         stroke([shoulder, elbow, wrist], in: context, color: farSide, width: 0.039)
         person(torso: [hip, shoulder, point(shoulder.x + 0.013, shoulder.y - 0.047)],
                head: point(shoulder.x + 0.034, shoulder.y - 0.103), in: context)
+    }
+
+    private func shoulderPress(in context: GraphicsContext) {
+        let hip = point(0.50, 0.58)
+        let shoulderCenter = point(0.50, 0.37)
+        person(torso: [hip, shoulderCenter], head: point(0.50, 0.25), in: context)
+        stroke([point(0.39, 0.37), point(0.61, 0.37)], in: context, color: silhouette, width: 0.058)
+        for direction in [-1.0, 1.0] {
+            let shoulder = point(shoulderCenter.x + direction * 0.10, shoulderCenter.y)
+            leg([hip, point(0.50 + direction * 0.08, 0.74), point(0.50 + direction * 0.10, 0.88)],
+                in: context, color: silhouette)
+            let elbow = endpoint(shoulder, length: 0.13, angle: radians(from: 35, to: -80), direction: direction)
+            let wrist = endpoint(elbow, length: 0.13, angle: radians(from: -90, to: -100), direction: direction)
+            arm([shoulder, elbow, wrist], weightAngle: 0, in: context)
+        }
+    }
+
+    private func row(in context: GraphicsContext) {
+        let hip = point(0.37, 0.52)
+        let shoulder = point(0.62, 0.41)
+        person(torso: [hip, shoulder, point(0.68, 0.39)], head: point(0.74, 0.35), in: context)
+        leg([hip, point(0.47, 0.70), point(0.42, 0.87), point(0.50, 0.89)], in: context, color: silhouette)
+        stroke([point(0.67, 0.68), point(0.89, 0.68)], in: context, color: farSide, width: 0.025)
+        stroke([point(0.78, 0.69), point(0.78, 0.90)], in: context, color: farSide, width: 0.02)
+        stroke([shoulder, point(0.71, 0.55), point(0.76, 0.67)], in: context, color: farSide, width: 0.039)
+        let elbow = endpoint(shoulder, length: 0.14, angle: radians(from: 90, to: 160))
+        let wrist = endpoint(elbow, length: 0.135, angle: radians(from: 90, to: 116))
+        arm([shoulder, elbow, wrist], weightAngle: 0, in: context)
     }
 
     private func person(torso: [CGPoint], head: CGPoint, in context: GraphicsContext) {

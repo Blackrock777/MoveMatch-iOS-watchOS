@@ -31,6 +31,32 @@ final class CurlDetectorTests: XCTestCase {
         XCTAssertEqual(trace.count, 1)
     }
 
+    func testTenContinuousCurlsWithoutBottomHold() throws {
+        for rate in [25.0, 50.0] {
+            var trace = try Trace(rate: rate, rotated: true)
+            trace.hold(0, for: 0.25)
+            for _ in 0..<10 {
+                trace.move(to: 1, over: 0.90)
+                trace.move(to: 0, over: 0.90)
+            }
+            XCTAssertEqual(trace.count, 10, "Sample rate \(rate)")
+        }
+    }
+
+    func testRejectsAnArcWithoutMatchingGyroOnEitherLeg() throws {
+        var trace = try Trace()
+        for (rise, fall) in [(0.0, 1.0), (1.0, -1.0)] {
+            trace.hold(0, for: 0.3)
+            trace.move(to: 1, over: 0.9, gyroScale: rise)
+            trace.hold(1, for: 0.2)
+            trace.move(to: 0, over: 0.9, gyroScale: fall)
+            trace.hold(0, for: 0.3)
+            XCTAssertEqual(trace.count, 0)
+        }
+        trace.rep()
+        XCTAssertEqual(trace.count, 1)
+    }
+
     func testRejectsOffPlaneAndOppositeDirectionMovements() throws {
         var trace = try Trace()
         trace.hold(0, for: 0.4)
@@ -162,15 +188,17 @@ private struct Trace {
         move(to: target, over: duration)
     }
 
-    mutating func move(to end: Double, over duration: TimeInterval, offPlane: Double = 0) {
+    mutating func move(to end: Double, over duration: TimeInterval, offPlane: Double = 0, gyroScale: Double = 1) {
         let steps = max(1, Int((duration * rate).rounded()))
+        let velocity = (end - value) * .pi * 0.6 * gyroScale / (Double(steps) / rate)
+        let rotation = rotated ? Vector3(velocity, 0, 0) : Vector3(0, 0, -velocity)
         for step in 1...steps {
             time += 1 / rate
             let progress = value + (end - value) * Double(step) / Double(steps)
             let angle = (progress + noise * sin(time * 154)) * .pi * 0.6
             let gravity = rotated ? Vector3(offPlane, sin(angle), cos(angle))
                                   : Vector3(cos(angle), sin(angle), offPlane)
-            if detector.ingest(.init(time: time, gravity: gravity)) { count += 1 }
+            if detector.ingest(.init(time: time, gravity: gravity, rotation: rotation)) { count += 1 }
         }
         value = end
     }

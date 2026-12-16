@@ -11,6 +11,10 @@ final class MotionService {
 
     private let manager = CMMotionManager()
     private var generation = UUID()
+    #if DEBUG
+    private let shouldTrace = ProcessInfo.processInfo.arguments.contains("--record-motion-trace")
+    private var trace: MotionTrace?
+    #endif
     #if DEBUG && targetEnvironment(simulator)
     private var demoTask: Task<Void, Never>?
     #endif
@@ -35,11 +39,15 @@ final class MotionService {
                     let g = data.gravity
                     let a = data.userAcceleration
                     let r = data.rotationRate
-                    onSample(.init(
+                    let sample = MotionSample(
                         time: data.timestamp, gravity: .init(g.x, g.y, g.z),
                         acceleration: .init(a.x, a.y, a.z), rotation: .init(r.x, r.y, r.z),
                         attitude: .init(data.attitude.roll, data.attitude.pitch, data.attitude.yaw)
-                    ))
+                    )
+                    #if DEBUG
+                    self?.trace?.append(sample)
+                    #endif
+                    onSample(sample)
                 }
             }
         }
@@ -48,11 +56,26 @@ final class MotionService {
     func stop() {
         generation = UUID()
         manager.stopDeviceMotionUpdates()
+        #if DEBUG
+        finishTrace()
+        #endif
         #if DEBUG && targetEnvironment(simulator)
         demoTask?.cancel()
         demoTask = nil
         #endif
     }
+
+    #if DEBUG
+    func beginTrace(exercise: Exercise, bottom: Vector3, top: Vector3) {
+        guard shouldTrace else { return }
+        trace = .init(exercise: exercise, bottom: bottom, top: top)
+    }
+
+    func finishTrace() {
+        if let trace, !trace.samples.isEmpty { print(trace.serialized()) }
+        trace = nil
+    }
+    #endif
 
     #if DEBUG && targetEnvironment(simulator)
     func startDemo(rate: Double, onSample: @escaping @MainActor (MotionSample) -> Void) {
@@ -64,15 +87,18 @@ final class MotionService {
                 let time = ProcessInfo.processInfo.systemUptime
                 let cycle = (time - start).truncatingRemainder(dividingBy: 2.8)
                 let progress: Double
+                let velocity: Double
                 switch cycle {
-                case ..<0.45: progress = 0
-                case ..<1.35: progress = (cycle - 0.45) / 0.9
-                case ..<1.60: progress = 1
-                case ..<2.50: progress = 1 - (cycle - 1.60) / 0.9
-                default: progress = 0
+                case ..<0.45: (progress, velocity) = (0, 0)
+                case ..<1.35: (progress, velocity) = ((cycle - 0.45) / 0.9, 1 / 0.9)
+                case ..<1.60: (progress, velocity) = (1, 0)
+                case ..<2.50: (progress, velocity) = (1 - (cycle - 1.60) / 0.9, -1 / 0.9)
+                default: (progress, velocity) = (0, 0)
                 }
-                let angle = progress * .pi * 0.6
-                onSample(.init(time: time, gravity: .init(cos(angle), sin(angle), 0)))
+                let arc = Double.pi * 0.6
+                let angle = progress * arc
+                onSample(.init(time: time, gravity: .init(cos(angle), sin(angle), 0),
+                               rotation: .init(0, 0, -velocity * arc)))
                 try? await Task.sleep(for: .seconds(interval))
             }
         }

@@ -6,4 +6,6 @@ If you grant Apple Health access, MoveMatch reads heart rate and active energy f
 
 You can change Apple Health permissions in the Health app. To remove MoveMatch’s local history, delete the app from both devices. Workouts already saved to Apple Health can be managed separately in Health. Apple Health’s own storage and sync follow your device settings.
 
+The development build offers optional trace capture through an Xcode launch argument. If enabled, it prints wrist motion and calibration samples to the local Xcode console. It excludes HealthKit values and account identifiers. The app does not sync these captures.
+
 If you choose to send feedback through TestFlight, Apple’s TestFlight feedback process applies. Avoid including screenshots that show health information you do not wish to share.

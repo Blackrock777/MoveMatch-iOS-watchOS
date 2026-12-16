@@ -2,6 +2,7 @@ import Foundation
 
 public enum Exercise: String, CaseIterable, Codable, Sendable {
     case bicepCurl, lateralRaise, frontRaise, tricepsKickback, bodyweightSquat
+    case dumbbellShoulderPress, singleArmDumbbellRow
 
     public var name: String {
         switch self {
@@ -10,10 +11,17 @@ public enum Exercise: String, CaseIterable, Codable, Sendable {
         case .frontRaise: "Front Raise"
         case .tricepsKickback: "Triceps Kickback"
         case .bodyweightSquat: "Bodyweight Squat"
+        case .dumbbellShoulderPress: "Dumbbell Shoulder Press"
+        case .singleArmDumbbellRow: "Single-Arm Dumbbell Row"
         }
     }
 
-    public var usesMotion: Bool { self != .bodyweightSquat }
+    public var usesMotion: Bool {
+        switch self {
+        case .bicepCurl, .lateralRaise, .frontRaise, .tricepsKickback: true
+        case .bodyweightSquat, .dumbbellShoulderPress, .singleArmDumbbellRow: false
+        }
+    }
     public var isExperimental: Bool { usesMotion && self != .bicepCurl }
 
     public var trackingLabel: String {
