@@ -89,45 +89,23 @@ public struct PoseCapture: Sendable {
 }
 
 public struct CurlCalibration: Sendable {
-    private let bottom: Vector3
-    private let top: Vector3
+    fileprivate let poses: CalibratedPoseArc
     private let tangent: Vector3
     private let normal: Vector3
-    public let rangeDegrees: Double
+    public var rangeDegrees: Double { poses.degrees }
 
     public init?(bottom: Vector3, top: Vector3) {
-        guard let bottom = bottom.unit, let top = top.unit,
-              let normal = bottom.cross(top).unit else { return nil }
-        let angle = acos(min(1, max(-1, bottom.dot(top))))
-        let degrees = angle * 180 / .pi
-        guard (50...165).contains(degrees) else { return nil }
-        self.bottom = bottom
-        self.top = top
+        guard let poses = CalibratedPoseArc(start: bottom, end: top, degrees: 50...165),
+              let normal = poses.start.cross(poses.end).unit else { return nil }
+        self.poses = poses
         self.normal = normal
-        self.tangent = normal.cross(bottom)
-        self.rangeDegrees = degrees
+        self.tangent = normal.cross(poses.start)
     }
 
     public func measurement(gravity: Vector3) -> (progress: Double, offPlane: Double)? {
         guard let unit = gravity.unit else { return nil }
-        let degrees = atan2(unit.dot(tangent), unit.dot(bottom)) * 180 / .pi
+        let degrees = atan2(unit.dot(tangent), unit.dot(poses.start)) * 180 / .pi
         return (degrees / rangeDegrees, abs(unit.dot(normal)))
-    }
-
-    func distances(in sample: MotionSample) -> (bottom: Double, top: Double, velocity: Double)? {
-        guard let gravity = sample.gravity.unit else { return nil }
-        let change = gravity.cross(sample.rotation)
-        let fromBottom = distance(to: bottom, gravity: gravity, change: change)
-        let fromTop = distance(to: top, gravity: gravity, change: change)
-        let range = rangeDegrees * .pi / 180
-        // Rotation around gravity cancels out. Only travel between the captured poses contributes.
-        return (fromBottom.angle / range, fromTop.angle / range, (fromBottom.rate - fromTop.rate) / (2 * range))
-    }
-
-    private func distance(to pose: Vector3, gravity: Vector3, change: Vector3) -> (angle: Double, rate: Double) {
-        let cosine = min(1, max(-1, gravity.dot(pose)))
-        let sine = sqrt(1 - cosine * cosine)
-        return (acos(cosine), sine > 0.01 ? -change.dot(pose) / sine : 0)
     }
 }
 
@@ -159,8 +137,7 @@ public struct CurlDetector: Sendable {
     private var lastRepAt: TimeInterval?
     private var riseTravel = 0.0
     private var returnTravel = 0.0
-    private var bottomDistance: Double?
-    private var topDistance: Double?
+    private var filteredPoses: CalibratedPoseArc.Reading?
 
     public init(calibration: CurlCalibration, tuning: CurlTuning = .init()) {
         self.calibration = calibration
@@ -177,7 +154,7 @@ public struct CurlDetector: Sendable {
         if gap > 0.20 { disarm() }
 
         guard sample.rotation.length < 6, sample.acceleration.length < 1.2,
-              let reading = calibration.distances(in: sample) else {
+              let reading = calibration.poses.measure(sample) else {
             // A brief jolt should not discard a full curl. The gap check still
             // breaks the candidate if usable motion does not resume promptly.
             bottomSince = nil
@@ -187,11 +164,11 @@ public struct CurlDetector: Sendable {
 
         // A time-based low-pass filter behaves similarly at 25 Hz and 50 Hz.
         let alpha = 1 - exp(-gap / max(0.001, tuning.smoothingTime))
-        let fromBottom = bottomDistance.map { $0 + alpha * (reading.bottom - $0) } ?? reading.bottom
-        let fromTop = topDistance.map { $0 + alpha * (reading.top - $0) } ?? reading.top
-        bottomDistance = fromBottom
-        topDistance = fromTop
-        let position = (1 + fromBottom - fromTop) / 2
+        let filtered = reading.smoothed(from: filteredPoses, alpha: alpha)
+        filteredPoses = filtered
+        let fromBottom = filtered.startDistance
+        let fromTop = filtered.endDistance
+        let position = filtered.progress
         progress = position
 
         if let startedAt, sample.time - startedAt > tuning.maximumDuration {
@@ -261,8 +238,7 @@ public struct CurlDetector: Sendable {
     private mutating func disarm() {
         phase = .seekBottom
         progress = nil
-        bottomDistance = nil
-        topDistance = nil
+        filteredPoses = nil
         startedAt = nil
         raisedAt = nil
         bottomSince = nil

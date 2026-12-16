@@ -195,6 +195,19 @@ private struct ArcTrace {
 }
 
 extension ExerciseLibraryTests {
+    func testFrontRaiseCountsCurvedTravelBetweenBothCalibratedPoses() throws {
+        for sign in [-1.0, 1.0] {
+            for hz in [25.0, 40.0, 50.0] {
+                var trace = try FrontRaiseTrace(sign: sign, hz: hz)
+                trace.feed(position: 0, speed: 0)
+                for _ in 0..<3 {
+                    trace.curvedRep(duration: 2.6, tilt: 0.95)
+                }
+                XCTAssertEqual(trace.reps, 3, "Wrist \(sign), rate \(hz) Hz")
+            }
+        }
+    }
+
     func testTenContinuousLateralRaisesAndKickbacksAcrossRatesAndWrists() throws {
         for exercise in [Exercise.lateralRaise, .tricepsKickback] {
             for sign in [-1.0, 1.0] {
@@ -290,14 +303,44 @@ private struct FrontRaiseTrace {
         }
     }
 
+    /// Generates a curved gravity path and a gyroscope consistent with its derivative.
+    mutating func curvedRep(duration: Double, tilt: Double, peak: Double = 1, impact: Bool = false) {
+        let steps = Int(duration * hz)
+        let phaseRate = 2 * Double.pi * hz / Double(steps)
+        for step in 1...steps {
+            let phase = Double(step) * phaseRate / hz
+            let angle = peak * arc * (1 - cos(phase)) / 2
+            let rate = peak * arc * sin(phase) * phaseRate / 2
+            let roll = tilt * pow(sin(phase), 2)
+            let rollRate = tilt * sin(2 * phase) * phaseRate
+            let gravity = Vector3(cos(roll) * cos(angle), sign * cos(roll) * sin(angle), sin(roll))
+            let change = Vector3(
+                -sin(roll) * rollRate * cos(angle) - cos(roll) * sin(angle) * rate,
+                sign * (-sin(roll) * rollRate * sin(angle) + cos(roll) * cos(angle) * rate),
+                cos(roll) * rollRate
+            )
+            let rotation = Vector3(
+                change.y * gravity.z - change.z * gravity.y,
+                change.z * gravity.x - change.x * gravity.z,
+                change.x * gravity.y - change.y * gravity.x
+            )
+            let acceleration = impact && step == steps / 3 ? Vector3(1.3, 0, 0) : .zero
+            ingest(gravity: gravity, rotation: rotation, acceleration: acceleration)
+        }
+    }
+
     mutating func feed(position: Double, speed: Double, tilt: Double = 0, gyroAxis: Vector3? = nil) {
-        time += 1 / hz
         let angle = position * arc
         let inPlane = sqrt(1 - tilt * tilt)
         let gravity = Vector3(inPlane * cos(angle), sign * inPlane * sin(angle), tilt)
         let rotation = gyroAxis.map { Vector3(speed * $0.x, speed * $0.y, -sign * speed * $0.z) }
             ?? Vector3(speed * tilt, 0, -sign * speed * inPlane)
-        let sample = MotionSample(time: time, gravity: gravity, rotation: rotation)
+        ingest(gravity: gravity, rotation: rotation)
+    }
+
+    private mutating func ingest(gravity: Vector3, rotation: Vector3, acceleration: Vector3 = .zero) {
+        time += 1 / hz
+        let sample = MotionSample(time: time, gravity: gravity, acceleration: acceleration, rotation: rotation)
         recording.append(sample)
         if detector.ingest(sample) { reps += 1 }
     }

@@ -23,6 +23,7 @@ public enum ArmArcStyle: Sendable {
 }
 
 public struct ArmArcCalibration: Sendable {
+    let poses: CalibratedPoseArc
     private let bottom: Vector3
     private let tangent: Vector3
     private let normal: Vector3
@@ -32,16 +33,15 @@ public struct ArmArcCalibration: Sendable {
     var offPlaneThreshold: Double { settings.offPlane }
 
     public init?(bottom: Vector3, raised: Vector3, style: ArmArcStyle = .lateralRaise) {
-        guard let bottom = bottom.unit, let raised = raised.unit,
-              let normal = bottom.cross(raised).unit else { return nil }
-        let angle = acos(min(1, max(-1, bottom.dot(raised))))
         let settings = style.settings
-        guard settings.calibration.contains(angle * 180 / .pi) else { return nil }
-        self.bottom = bottom
+        guard let poses = CalibratedPoseArc(start: bottom, end: raised, degrees: settings.calibration),
+              let normal = poses.start.cross(poses.end).unit else { return nil }
+        self.poses = poses
+        self.bottom = poses.start
         self.normal = normal
-        self.tangent = normal.cross(bottom)
+        self.tangent = normal.cross(poses.start)
         self.settings = settings
-        self.arc = angle
+        self.arc = poses.range
     }
 
     func measure(_ sample: MotionSample) -> (progress: Double, offPlane: Double, velocity: Double)? {

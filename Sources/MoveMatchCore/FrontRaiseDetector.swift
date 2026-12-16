@@ -29,6 +29,7 @@ public struct FrontRaiseDetector: Sendable {
     private var phase = Phase.seekingStart
     private var previousTime: TimeInterval?
     private var lastUsableTime: TimeInterval?
+    private var filteredPoses: CalibratedPoseArc.Reading?
 
     private static let startZone = 0.24
     private static let departure = 0.33
@@ -45,34 +46,37 @@ public struct FrontRaiseDetector: Sendable {
 
         let gap = sample.time - (lastUsableTime ?? sample.time)
         if gap > 0.20 { reset() }
-        let speed = sample.rotation.length
-        guard let reading = calibration.measure(sample),
-              (-0.38...1.55).contains(reading.progress), reading.offPlane <= calibration.offPlaneThreshold,
-              speed.isFinite, speed < 5.2, sample.acceleration.length < 1.1 else {
+        guard sample.rotation.length < 5.2, sample.acceleration.length < 1.1,
+              let reading = calibration.poses.measure(sample) else {
             cue = .stayInArc
             return false
         }
 
         let alpha = 1 - exp(-gap / 0.045)
-        let position = progress.map { $0 + alpha * (reading.progress - $0) } ?? reading.progress
+        let filtered = reading.smoothed(from: filteredPoses, alpha: alpha)
+        let atStart = filtered.startDistance <= Self.startZone
+        let atTop = filtered.progress >= topThreshold
+            && filtered.endDistance <= min(0.34, 32 / calibration.poses.degrees)
+        filteredPoses = filtered
         lastUsableTime = sample.time
-        progress = position
+        progress = filtered.progress
 
-        // Signed travel rejects rotation about an unrelated axis and is relative to calibration.
-        let rotation = reading.velocity * min(delta, 0.05)
+        let rotation = reading.velocity * calibration.poses.range * min(delta, 0.05)
         switch phase {
         case .seekingStart:
-            if position <= Self.startZone { phase = .ready }
+            if atStart { phase = .ready }
         case .ready:
-            if position >= Self.departure { phase = .raising(.init(start: sample.time, rotation: rotation)) }
+            if filtered.startDistance >= Self.departure {
+                phase = .raising(.init(start: sample.time, rotation: rotation))
+            }
         case .raising(var rise):
-            if position <= Self.startZone {
+            if atStart {
                 phase = .ready
             } else if sample.time - rise.start > 8 {
                 phase = .seekingStart
             } else {
                 rise.rotation = max(0, rise.rotation + rotation)
-                if position >= topThreshold, sample.time - rise.start >= 0.12, rise.rotation >= 0.16 {
+                if atTop, sample.time - rise.start >= 0.12, rise.rotation >= 0.16 {
                     phase = .returning(.init(start: sample.time))
                 } else {
                     phase = .raising(rise)
@@ -80,10 +84,10 @@ public struct FrontRaiseDetector: Sendable {
             }
         case .returning(var lowering):
             if sample.time - lowering.start > 8 {
-                phase = position <= Self.startZone ? .ready : .seekingStart
+                phase = atStart ? .ready : .seekingStart
             } else {
                 lowering.rotation = max(0, lowering.rotation - rotation)
-                if position <= Self.startZone {
+                if atStart {
                     phase = .ready
                     cue = .liftForward
                     return sample.time - lowering.start >= 0.19 && lowering.rotation >= 0.20
@@ -102,6 +106,7 @@ public struct FrontRaiseDetector: Sendable {
     private mutating func reset() {
         phase = .seekingStart
         progress = nil
+        filteredPoses = nil
         lastUsableTime = nil
     }
 }
