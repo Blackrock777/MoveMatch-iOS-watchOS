@@ -60,10 +60,11 @@ struct PhoneRootView: View {
                 }
 
                 connectionCard
+                unsavedWorkout
                 activitySummary
                 storageError
                 VStack(alignment: .leading, spacing: 11) {
-                    Text("Latest workout").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    Text("Latest saved workout").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                     if let newest = model.latest {
                         NavigationLink {
                             WorkoutDetails(workout: newest)
@@ -90,6 +91,36 @@ struct PhoneRootView: View {
                 .labelStyle(.iconOnly)
         }
         .sheet(isPresented: $showPrivacy) { PrivacyView() }
+    }
+
+    @ViewBuilder
+    private var unsavedWorkout: some View {
+        if let snapshot = model.live,
+           !model.workouts.contains(where: { $0.id == snapshot.id }),
+           snapshot.state.isTerminal || model.isFresh(at: .now) {
+            Button {
+                tab = .live
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(snapshot.exercise.name, systemImage: "waveform.path").font(.headline)
+                    Text(unsavedWorkoutMessage(snapshot.state))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func unsavedWorkoutMessage(_ status: WorkoutStatus) -> LocalizedStringKey {
+        switch status {
+        case .running, .paused: "Finish on Apple Watch to save this workout."
+        case .finishing: "Saving on Apple Watch."
+        case .finished, .interrupted: "Waiting for the completed workout to sync."
+        }
     }
 
     private var dashboardActions: some View {
