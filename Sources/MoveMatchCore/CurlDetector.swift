@@ -90,6 +90,7 @@ public struct PoseCapture: Sendable {
 
 public struct CurlCalibration: Sendable {
     private let bottom: Vector3
+    private let top: Vector3
     private let tangent: Vector3
     private let normal: Vector3
     public let rangeDegrees: Double
@@ -101,39 +102,42 @@ public struct CurlCalibration: Sendable {
         let degrees = angle * 180 / .pi
         guard (50...165).contains(degrees) else { return nil }
         self.bottom = bottom
+        self.top = top
         self.normal = normal
         self.tangent = normal.cross(bottom)
         self.rangeDegrees = degrees
     }
 
     public func measurement(gravity: Vector3) -> (progress: Double, offPlane: Double)? {
-        guard let reading = measurement(gravity: gravity, rotation: .zero) else { return nil }
-        return (reading.progress, reading.offPlane)
+        guard let unit = gravity.unit else { return nil }
+        let degrees = atan2(unit.dot(tangent), unit.dot(bottom)) * 180 / .pi
+        return (degrees / rangeDegrees, abs(unit.dot(normal)))
     }
 
-    func measurement(gravity: Vector3, rotation: Vector3) -> (progress: Double, offPlane: Double, velocity: Double)? {
-        guard let unit = gravity.unit else { return nil }
-        let x = unit.dot(bottom)
-        let y = unit.dot(tangent)
-        let radiusSquared = x * x + y * y
-        guard radiusSquared > 0.001 else { return nil }
-        let degrees = atan2(y, x) * 180 / .pi
-        // Differentiate the projected gravity angle in the rotating Watch frame.
-        // Rotation about gravity cancels out even when the wrist leaves the calibrated plane.
-        let change = unit.cross(rotation)
-        let velocity = (x * change.dot(tangent) - y * change.dot(bottom)) / radiusSquared
-        return (degrees / rangeDegrees, abs(unit.dot(normal)), velocity)
+    func distances(in sample: MotionSample) -> (bottom: Double, top: Double, velocity: Double)? {
+        guard let gravity = sample.gravity.unit else { return nil }
+        let change = gravity.cross(sample.rotation)
+        let fromBottom = distance(to: bottom, gravity: gravity, change: change)
+        let fromTop = distance(to: top, gravity: gravity, change: change)
+        let range = rangeDegrees * .pi / 180
+        // Rotation around gravity cancels out. Only travel between the captured poses contributes.
+        return (fromBottom.angle / range, fromTop.angle / range, (fromBottom.rate - fromTop.rate) / (2 * range))
+    }
+
+    private func distance(to pose: Vector3, gravity: Vector3, change: Vector3) -> (angle: Double, rate: Double) {
+        let cosine = min(1, max(-1, gravity.dot(pose)))
+        let sine = sqrt(1 - cosine * cosine)
+        return (acos(cosine), sine > 0.01 ? -change.dot(pose) / sine : 0)
     }
 }
 
 public struct CurlTuning: Equatable, Sendable {
-    public var bottomThreshold = 0.16
+    public var bottomThreshold = 0.22
     public var topThreshold = 0.78
     public var hysteresis = 0.09
     public var minimumDuration: TimeInterval = 0.65
     public var maximumDuration: TimeInterval = 8
     public var smoothingTime: TimeInterval = 0.075
-    public var maximumOffPlane = 0.64
 
     public init() {}
 }
@@ -155,6 +159,8 @@ public struct CurlDetector: Sendable {
     private var lastRepAt: TimeInterval?
     private var riseTravel = 0.0
     private var returnTravel = 0.0
+    private var bottomDistance: Double?
+    private var topDistance: Double?
 
     public init(calibration: CurlCalibration, tuning: CurlTuning = .init()) {
         self.calibration = calibration
@@ -170,10 +176,8 @@ public struct CurlDetector: Sendable {
         let gap = sample.time - (lastUsableTime ?? sample.time)
         if gap > 0.20 { disarm() }
 
-        guard let reading = calibration.measurement(gravity: sample.gravity, rotation: sample.rotation),
-              reading.offPlane <= tuning.maximumOffPlane,
-              reading.progress >= -0.5, reading.progress <= 1.65,
-              sample.rotation.length < 6, sample.acceleration.length < 1.2 else {
+        guard sample.rotation.length < 6, sample.acceleration.length < 1.2,
+              let reading = calibration.distances(in: sample) else {
             // A brief jolt should not discard a full curl. The gap check still
             // breaks the candidate if usable motion does not resume promptly.
             bottomSince = nil
@@ -183,28 +187,37 @@ public struct CurlDetector: Sendable {
 
         // A time-based low-pass filter behaves similarly at 25 Hz and 50 Hz.
         let alpha = 1 - exp(-gap / max(0.001, tuning.smoothingTime))
-        let filtered = progress.map { $0 + alpha * (reading.progress - $0) } ?? reading.progress
-        progress = filtered
+        let fromBottom = bottomDistance.map { $0 + alpha * (reading.bottom - $0) } ?? reading.bottom
+        let fromTop = topDistance.map { $0 + alpha * (reading.top - $0) } ?? reading.top
+        bottomDistance = fromBottom
+        topDistance = fromTop
+        let position = (1 + fromBottom - fromTop) / 2
+        progress = position
 
         if let startedAt, sample.time - startedAt > tuning.maximumDuration {
             disarm()
             return false
         }
 
-        if filtered <= tuning.bottomThreshold {
+        let atBottom = fromBottom <= tuning.bottomThreshold
+        // A slightly rotated grip can still reach the top. Require both a
+        // strong preference for that pose and a bounded absolute distance.
+        let topTolerance = min(1 - tuning.topThreshold + 0.15, 42 / calibration.rangeDegrees)
+        let atTop = position >= tuning.topThreshold && fromTop <= topTolerance
+        if atBottom {
             if bottomSince == nil { bottomSince = sample.time }
         } else {
             bottomSince = nil
         }
         let settled = bottomSince.map { sample.time - $0 >= 0.10 } ?? false
         let rotation = reading.velocity * min(delta, 0.05)
-        let requiredTravel = calibration.rangeDegrees * .pi / 180 * 0.20
+        let requiredTravel = 0.20
 
         switch phase {
         case .seekBottom:
             if settled { phase = .bottom }
         case .bottom:
-            if filtered >= tuning.bottomThreshold + tuning.hysteresis {
+            if fromBottom >= tuning.bottomThreshold + tuning.hysteresis {
                 startedAt = sample.time
                 riseTravel = max(0, rotation)
                 returnTravel = 0
@@ -212,19 +225,21 @@ public struct CurlDetector: Sendable {
             }
         case .rising:
             riseTravel = max(0, riseTravel + rotation)
-            if filtered <= tuning.bottomThreshold {
+            if atBottom {
                 startedAt = nil
                 phase = .bottom
-            } else if filtered >= tuning.topThreshold, riseTravel >= requiredTravel {
+            } else if atTop, riseTravel >= requiredTravel {
                 raisedAt = sample.time
                 phase = .raised
             }
         case .raised:
             returnTravel = max(0, returnTravel - rotation)
-            if filtered <= tuning.topThreshold - tuning.hysteresis { phase = .falling }
+            if position <= tuning.topThreshold - tuning.hysteresis || fromTop >= topTolerance + tuning.hysteresis {
+                phase = .falling
+            }
         case .falling:
             returnTravel = max(0, returnTravel - rotation)
-            if filtered <= tuning.bottomThreshold, let startedAt, let raisedAt {
+            if atBottom, let startedAt, let raisedAt {
                 let elapsed = sample.time - startedAt
                 let enoughTime = elapsed >= tuning.minimumDuration
                     && raisedAt - startedAt >= 0.16 && sample.time - raisedAt >= 0.20
@@ -236,7 +251,7 @@ public struct CurlDetector: Sendable {
                     lastRepAt = sample.time
                     return true
                 }
-            } else if filtered >= tuning.topThreshold {
+            } else if atTop {
                 phase = .raised
             }
         }
@@ -246,6 +261,8 @@ public struct CurlDetector: Sendable {
     private mutating func disarm() {
         phase = .seekBottom
         progress = nil
+        bottomDistance = nil
+        topDistance = nil
         startedAt = nil
         raisedAt = nil
         bottomSince = nil

@@ -62,6 +62,14 @@ final class CurlDetectorTests: XCTestCase {
         XCTAssertEqual(trace.count, 1)
     }
 
+    func testCountsCurvedPathsThatPassNearTheCalibrationPlaneNormal() throws {
+        var trace = try Trace(rate: 40, rotated: true)
+        for _ in 0..<3 {
+            trace.curvedRep(tilt: 1.40, rollDuringTransition: true)
+        }
+        XCTAssertEqual(trace.count, 3)
+    }
+
     func testIgnoresAnIsolatedAccelerationSpikeAndStillCountsTheRep() throws {
         var trace = try Trace()
         trace.hold(0, for: 0.3)
@@ -246,7 +254,8 @@ private struct Trace {
 
     /// Smooth gravity trajectory with the gyroscope derived from the same
     /// physical rotation. Spin about gravity can change gyro axes independently.
-    mutating func curvedRep(tilt: Double, cancelNormalRotation: Bool = false, impact: Bool = false) {
+    mutating func curvedRep(tilt: Double, cancelNormalRotation: Bool = false, impact: Bool = false,
+                            rollDuringTransition: Bool = false) {
         let duration = 3.2
         let steps = Int(duration * rate)
         let phaseRate = 2 * Double.pi * rate / Double(steps)
@@ -255,8 +264,8 @@ private struct Trace {
             let phase = Double(tick) * phaseRate / rate
             let angle = range * (1 - cos(phase)) / 2
             let angleRate = range * sin(phase) * phaseRate / 2
-            let roll = tilt * sin(phase / 2)
-            let rollRate = tilt * cos(phase / 2) * phaseRate / 2
+            let roll = rollDuringTransition ? tilt * pow(sin(phase), 2) : tilt * sin(phase / 2)
+            let rollRate = rollDuringTransition ? tilt * sin(2 * phase) * phaseRate : tilt * cos(phase / 2) * phaseRate / 2
             let gravity = Vector3(cos(roll) * cos(angle), cos(roll) * sin(angle), sin(roll))
             let change = Vector3(
                 -sin(roll) * rollRate * cos(angle) - cos(roll) * sin(angle) * angleRate,
