@@ -43,6 +43,55 @@ final class CurlDetectorTests: XCTestCase {
         }
     }
 
+    func testCountsThreeCurlsWithWristRotationAcrossWatchOrientations() throws {
+        for rate in [25.0, 40.0, 50.0] {
+            for rotated in [false, true] {
+                var trace = try Trace(rate: rate, rotated: rotated)
+                for _ in 0..<3 {
+                    trace.curvedRep(tilt: 0.65)
+                }
+                XCTAssertEqual(trace.count, 3, "\(rate) Hz, rotated: \(rotated)")
+            }
+        }
+    }
+
+    func testCountsCurlWhenTwistCancelsGyroAlongTheCalibrationNormal() throws {
+        var trace = try Trace()
+        trace.hold(0, for: 0.3)
+        trace.curvedRep(tilt: 0.45, cancelNormalRotation: true)
+        XCTAssertEqual(trace.count, 1)
+    }
+
+    func testCountsCurvedPathsThatPassNearTheCalibrationPlaneNormal() throws {
+        var trace = try Trace(rate: 40, rotated: true)
+        for _ in 0..<3 {
+            trace.curvedRep(tilt: 1.40, rollDuringTransition: true)
+        }
+        XCTAssertEqual(trace.count, 3)
+    }
+
+    func testIgnoresAnIsolatedAccelerationSpikeAndStillCountsTheRep() throws {
+        var trace = try Trace()
+        trace.hold(0, for: 0.3)
+        trace.curvedRep(tilt: 0.26, impact: true)
+        XCTAssertEqual(trace.count, 1)
+    }
+
+    func testRotationAroundGravityDoesNotConfirmACurl() throws {
+        var detector = CurlDetector(calibration: try XCTUnwrap(
+            CurlCalibration(bottom: .init(1, 0, 0), top: .init(cos(arc), sin(arc), 0))
+        ))
+        for tick in 0..<120 {
+            let phase = Double(tick) * 2 * .pi / 120
+            let angle = arc * (1 - cos(phase)) / 2
+            let tilt = 0.4 * sin(phase / 2)
+            let gravity = Vector3(cos(tilt) * cos(angle), cos(tilt) * sin(angle), sin(tilt))
+            let spin = -4 * sin(phase)
+            let rotation = Vector3(spin * gravity.x, spin * gravity.y, spin * gravity.z)
+            XCTAssertFalse(detector.ingest(.init(time: Double(tick) / 40, gravity: gravity, rotation: rotation)))
+        }
+    }
+
     func testRejectsAnArcWithoutMatchingGyroOnEitherLeg() throws {
         var trace = try Trace()
         for (rise, fall) in [(0.0, 1.0), (1.0, -1.0)] {
@@ -201,5 +250,44 @@ private struct Trace {
             if detector.ingest(.init(time: time, gravity: gravity, rotation: rotation)) { count += 1 }
         }
         value = end
+    }
+
+    /// Smooth gravity trajectory with the gyroscope derived from the same
+    /// physical rotation. Spin about gravity can change gyro axes independently.
+    mutating func curvedRep(tilt: Double, cancelNormalRotation: Bool = false, impact: Bool = false,
+                            rollDuringTransition: Bool = false) {
+        let duration = 3.2
+        let steps = Int(duration * rate)
+        let phaseRate = 2 * Double.pi * rate / Double(steps)
+        let range = 0.94 * Double.pi * 0.6
+        for tick in 0..<steps {
+            let phase = Double(tick) * phaseRate / rate
+            let angle = range * (1 - cos(phase)) / 2
+            let angleRate = range * sin(phase) * phaseRate / 2
+            let roll = rollDuringTransition ? tilt * pow(sin(phase), 2) : tilt * sin(phase / 2)
+            let rollRate = rollDuringTransition ? tilt * sin(2 * phase) * phaseRate : tilt * cos(phase / 2) * phaseRate / 2
+            let gravity = Vector3(cos(roll) * cos(angle), cos(roll) * sin(angle), sin(roll))
+            let change = Vector3(
+                -sin(roll) * rollRate * cos(angle) - cos(roll) * sin(angle) * angleRate,
+                -sin(roll) * rollRate * sin(angle) + cos(roll) * cos(angle) * angleRate,
+                cos(roll) * rollRate
+            )
+            let spin = cancelNormalRotation && gravity.z >= 0.28
+                ? (gravity.x * change.y - gravity.y * change.x) / gravity.z : 0
+            let rotation = Vector3(
+                gravity.z * change.y - gravity.y * change.z + spin * gravity.x,
+                gravity.x * change.z - gravity.z * change.x + spin * gravity.y,
+                gravity.y * change.x - gravity.x * change.y + spin * gravity.z
+            )
+            let acceleration = impact && tick == steps / 3 ? Vector3(1.4, 0, 0) : .zero
+            time += 1 / rate
+            let sample = MotionSample(time: time, gravity: orient(gravity), acceleration: acceleration,
+                                      rotation: orient(rotation))
+            if detector.ingest(sample) { count += 1 }
+        }
+    }
+
+    private func orient(_ vector: Vector3) -> Vector3 {
+        rotated ? .init(-vector.z, vector.y, vector.x) : vector
     }
 }

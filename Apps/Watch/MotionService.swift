@@ -12,12 +12,23 @@ final class MotionService {
     private let manager = CMMotionManager()
     private var generation = UUID()
     #if DEBUG
-    private let shouldTrace = ProcessInfo.processInfo.arguments.contains("--record-motion-trace")
+    private let traceFile: URL?
     private var trace: MotionTrace?
+    private var recordedSegment = false
     #endif
     #if DEBUG && targetEnvironment(simulator)
     private var demoTask: Task<Void, Never>?
     #endif
+
+    init() {
+        #if DEBUG
+        let process = ProcessInfo.processInfo
+        let enabled = process.arguments.contains("--record-motion-trace")
+            || process.environment["MOVEMATCH_RECORD_MOTION"] == "1"
+        traceFile = enabled ? FileManager.default.temporaryDirectory.appendingPathComponent("MoveMatch.motiontrace") : nil
+        writeTraceFile("Armed. No tracking segment started.\n")
+        #endif
+    }
 
     func start(
         rate: Double,
@@ -67,13 +78,28 @@ final class MotionService {
 
     #if DEBUG
     func beginTrace(exercise: Exercise, bottom: Vector3, top: Vector3) {
-        guard shouldTrace else { return }
+        guard traceFile != nil, !recordedSegment else { return }
         trace = .init(exercise: exercise, bottom: bottom, top: top)
+        writeTraceFile("Tracking started. Finish or pause to complete capture.\n")
     }
 
     func finishTrace() {
-        if let trace, !trace.samples.isEmpty { print(trace.serialized()) }
-        trace = nil
+        guard let trace else { return }
+        self.trace = nil
+        recordedSegment = true
+        guard !trace.samples.isEmpty else {
+            writeTraceFile("Tracking stopped without receiving a motion sample.\n")
+            return
+        }
+        let contents = trace.serialized() + "\n"
+        writeTraceFile(contents)
+        try? FileHandle.standardOutput.write(contentsOf: Data(contents.utf8))
+    }
+
+    private func writeTraceFile(_ contents: String) {
+        if let traceFile {
+            try? contents.write(to: traceFile, atomically: true, encoding: .utf8)
+        }
     }
     #endif
 

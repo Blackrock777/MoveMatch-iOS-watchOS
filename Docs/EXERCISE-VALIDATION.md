@@ -14,6 +14,8 @@ Open **Today → Exercise Guide** on iPhone. Each movement has an offline illust
 
 The motion exercises use calibrated gravity and signed gyroscope travel. During calibration, hold each position steady. During the set, move continuously and return to the start on each repetition. Select the intended exercise manually. Similar wrist trajectories can register as the chosen movement. The squat, shoulder press and row use manual logging where wrist orientation gives insufficient evidence about the movement.
 
+For curl debugging, start with three independently counted repetitions using the grip shown in the guide. The curl detector compares gravity with both calibrated poses in three dimensions. The gyroscope must also support movement toward the raised pose and back toward the start. The path can curve as the wrist turns. The detector skips isolated bad samples and discards the candidate if usable motion is absent for more than 200 ms.
+
 ## Compare detections on hardware
 
 1. Put the Watch on the arm doing the movement. Use one set with a goal above the reference count so a target-triggered rest cannot cut off the trial. Calibrate with the same wrist orientation you plan to use for the set.
@@ -25,7 +27,7 @@ The motion exercises use calibrated gravity and signed gyroscope travel. During 
 ## Replay an actual tracking segment
 
 1. Run the **MoveMatchWatch** Debug scheme on your physical Watch from Xcode. Temporarily add `--record-motion-trace` under **Edit Scheme → Run → Arguments Passed On Launch**. Keep the default curl thresholds for comparable replay.
-2. Calibrate, complete the set and finish it. You can also pause to end the current capture segment. The Xcode console prints a block from `MMTRACE,begin-v1` through `MMTRACE,end`. Each segment is bounded to 4,500 samples and marks a truncated result as partial.
+2. Calibrate, complete the set and finish it. You can also pause to end the capture. The Debug build records the first tracking segment after launch, up to 4,500 samples. It prints a block from `MMTRACE,begin-v1` through `MMTRACE,end` and creates `tmp/MoveMatch.motiontrace` in the Watch app container. You can retrieve the file locally with `xcrun devicectl device copy from` if the console is unavailable.
 3. Copy the full block into a local file ending in `.motiontrace`, which Git ignores. The log contains the exercise, calibration poses and wrist sensor samples. Keep it on your development devices. Remove the launch argument after the trial.
 4. Run `swift run MoveMatchReplay /path/to/your.motiontrace` from the repository. Compare the detection times with an independent rep tally or time annotations. Each segment starts its clock at its first sample and replays with the detector in the current checkout.
 

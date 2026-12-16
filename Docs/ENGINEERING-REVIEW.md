@@ -14,6 +14,8 @@
 
 With the same generated ten-rep traces, the previous detectors counted 9 curls, 8 lateral raises and 9 kickbacks. The updated detectors count 10 in those cases. The previous front-raise detector also counted both of the intentionally mismatched gyro traces. The updated detector rejects both. These comparisons measure logic changes on generated inputs. The reported zero-count set on the physical Watch remains to be reproduced.
 
+A physical curl trial returned zero while visiting both calibrated poses. A subsequent local trace showed that the wrist curved far away from the plane through the two poses. The original arm-plane check dropped the middle of those movements. Curl tracking now checks distance to each calibrated pose in three dimensions, with the gyroscope confirming signed travel. Synthetic regressions cover paths that pass far from the original plane and brief sensor outliers. A controlled paired-device retest matched the independent count and the synced iPhone summary. Accuracy across additional wrists, grips and tempos remains open.
+
 ## What other projects do
 
 GitHub stars and license metadata were checked on December 16, 2026. Stars measure interest. Read the license and data provenance separately.
