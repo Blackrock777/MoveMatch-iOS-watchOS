@@ -7,6 +7,7 @@ struct WatchWorkoutView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var confirmFinish = false
     @State private var showGuide = false
+    @State private var editLoad = false
     #if DEBUG
     @State private var showDiagnostics = false
     #endif
@@ -40,6 +41,15 @@ struct WatchWorkoutView: View {
         }
         .navigationTitle(model.screen == .live ? "Workout" : "MoveMatch")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if model.status == .running || model.status == .paused {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Finish Workout", systemImage: "stop.circle") { confirmFinish = true }
+                        .labelStyle(.iconOnly)
+                        .disabled(model.busy)
+                }
+            }
+        }
         .buttonStyle(.bordered)
         .controlSize(.small)
         .tint(.cyan)
@@ -81,6 +91,15 @@ struct WatchWorkoutView: View {
                 .padding()
             }
         }
+        .sheet(isPresented: $editLoad) {
+            let setup = model.screen == .home
+            let current = setup ? model.manualBlock.load : model.load
+            let previous = model.lastLoadedSet(for: model.exercise, basis: current?.basis)?.load
+            WatchLoadEditor(load: current, previous: previous) { load in
+                if setup { model.manualBlock.load = load }
+                else { model.setLoad(load) }
+            }
+        }
         #if DEBUG
         .sheet(isPresented: $showDiagnostics) {
             WatchDiagnostics(model: model)
@@ -103,6 +122,9 @@ struct WatchWorkoutView: View {
                 ForEach(Array(routine.blocks.enumerated()), id: \.offset) { _, block in
                     Text("\(block.exercise.selectionTitle) · \(block.sets) × \(block.reps)")
                         .font(.caption)
+                    if let load = block.load {
+                        Text(WorkoutDisplay.load(load)).font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
             } else {
                 Picker("Exercise", selection: $model.manualBlock.exercise) {
@@ -111,6 +133,9 @@ struct WatchWorkoutView: View {
                     }
                 }
                 .pickerStyle(.navigationLink)
+                .onChange(of: model.manualBlock.exercise) { _, _ in
+                    model.manualBlock.load = nil
+                }
                 .disabled(model.busy)
                 quickWorkoutOptions
             }
@@ -149,6 +174,7 @@ struct WatchWorkoutView: View {
                 WatchValueControl(title: "Rest · seconds", value: $model.manualBlock.restSeconds,
                                   range: WorkoutBlock.restRange, step: 5)
             }
+            weightButton(model.manualBlock.load)
         }
         .disabled(model.busy)
     }
@@ -186,6 +212,10 @@ struct WatchWorkoutView: View {
     private var workout: some View {
         Group {
             if model.simulated { demoLabel }
+            if model.recoveredWorkout {
+                Label("Workout recovered", systemImage: "arrow.uturn.backward")
+                    .font(.footnote.weight(.semibold))
+            }
             Label(model.exercise.selectionTitle, systemImage: "dumbbell.fill")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.cyan)
@@ -226,13 +256,17 @@ struct WatchWorkoutView: View {
             if model.status == .finishing {
                 ProgressView("Saving…")
             } else {
+                weightButton(model.load)
+                    .disabled(model.busy)
                 if model.status == .paused {
                     Button("Resume", systemImage: "play.fill") { model.resume() }
                         .buttonStyle(.borderedProminent)
+                        .disabled(model.busy)
                 } else {
                     Button("Pause", systemImage: "pause.fill") { model.pause() }
                 }
                 Button("Finish", systemImage: "stop.fill") { confirmFinish = true }
+                    .disabled(model.busy)
                 if model.status == .running, model.countsWithMotion || model.setPhase != .lifting {
                     HStack(spacing: 12) {
                         Button("Subtract one rep", systemImage: "minus.circle") { model.correctReps(by: -1) }
@@ -269,19 +303,38 @@ struct WatchWorkoutView: View {
                     .monospacedDigit()
                     .accessibilityLabel("Rest remaining")
                     .accessibilityValue("\(Int(ceil(model.restRemaining))) seconds")
-                if model.status == .running {
+            }
+            if let next = model.nextExercise, let target = model.nextTargetReps {
+                Text("Next · \(next.name) · \(WorkoutDisplay.repetitions(target))")
+                    .font(.caption.bold())
+                if let load = model.nextLoad {
+                    Text(WorkoutDisplay.load(load)).font(.caption)
+                }
+                if let last = model.lastLoadedSet(for: next, basis: model.nextLoad?.basis), let load = last.load {
+                    Text("Last workout · \(WorkoutDisplay.load(load)) × \(last.reps)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if model.status == .running {
+                if model.setPhase == .resting {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) { restControls }
                         VStack(spacing: 6) { restControls }
                     }
+                } else {
+                    Button("Begin Set \(model.setPosition + 1)", systemImage: "play.fill") { model.beginNextSet() }
+                        .buttonStyle(.borderedProminent)
                 }
-            } else if model.status == .running {
-                if let next = model.nextExercise, next != model.exercise {
-                    Text("Next · \(next.selectionTitle)").font(.caption)
-                }
-                Button("Begin Set \(model.setPosition + 1)", systemImage: "play.fill") { model.beginNextSet() }
-                    .buttonStyle(.borderedProminent)
             }
+        }
+    }
+
+    private func weightButton(_ load: WorkoutLoad?) -> some View {
+        Button {
+            editLoad = true
+        } label: {
+            Label(load.map { "Weight · \(WorkoutDisplay.load($0))" } ?? "Add Weight", systemImage: "scalemass")
         }
     }
 
@@ -339,6 +392,55 @@ struct WatchWorkoutView: View {
         Label("Synthetic Motion", systemImage: "play.rectangle")
             .font(.footnote.bold())
             .foregroundStyle(.yellow)
+    }
+}
+
+private struct WatchLoadEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: WorkoutLoad
+    private let existing: WorkoutLoad?
+    private let previous: WorkoutLoad?
+    private let onSave: (WorkoutLoad?) -> Void
+
+    init(load: WorkoutLoad?, previous: WorkoutLoad?, onSave: @escaping (WorkoutLoad?) -> Void) {
+        existing = load
+        self.previous = previous
+        self.onSave = onSave
+        _draft = State(initialValue: load ?? .init(amount: 0, unit: previous?.unit ?? .kilograms,
+                                                 basis: previous?.basis ?? .total))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Weight", value: $draft.amount, format: .number.precision(.fractionLength(0...2)))
+                Picker("Unit", selection: $draft.unit) {
+                    ForEach(WorkoutLoad.Unit.allCases, id: \.self) { Text($0.symbol).tag($0) }
+                }
+                Picker("Load", selection: $draft.basis) {
+                    ForEach(WorkoutLoad.Basis.allCases, id: \.self) { Text(WorkoutDisplay.loadBasis($0)).tag($0) }
+                }
+                if let previous {
+                    Button("Use \(WorkoutDisplay.load(previous))") { draft = previous }
+                }
+                if existing != nil {
+                    Button("Clear Weight", role: .destructive) {
+                        onSave(nil)
+                        dismiss()
+                    }
+                }
+            }
+            .navigationTitle("Weight")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        onSave(draft)
+                        dismiss()
+                    }
+                    .disabled(!draft.isValid)
+                }
+            }
+        }
     }
 }
 

@@ -129,12 +129,13 @@ public struct WorkoutSnapshot: Codable, Equatable, Identifiable, Sendable {
     public let state: WorkoutStatus
     public let setProgress: WorkoutSetProgress?
     public let routineName: String?
+    public let load: WorkoutLoad?
 
     public init(
         id: UUID, exercise: Exercise = .bicepCurl, startedAt: Date, sequence: UInt64,
         updatedAt: Date, targetReps: Int, reps: Int, heartRate: Double?,
         elapsed: TimeInterval, state: WorkoutStatus, setProgress: WorkoutSetProgress? = nil,
-        routineName: String? = nil
+        routineName: String? = nil, load: WorkoutLoad? = nil
     ) {
         self.id = id
         self.exercise = exercise
@@ -148,6 +149,7 @@ public struct WorkoutSnapshot: Codable, Equatable, Identifiable, Sendable {
         self.state = state
         self.setProgress = setProgress
         self.routineName = routineName
+        self.load = load
     }
 
     public func supersedes(_ current: Self?) -> Bool {

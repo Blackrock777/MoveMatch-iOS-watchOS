@@ -45,6 +45,123 @@ final class WorkoutSetTests: XCTestCase {
 }
 
 extension WorkoutSetTests {
+    func testCheckpointRestoresRepsAndAStableRestAfterRelaunch() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 100)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkoutCheckpointStore(file: directory.appendingPathComponent("active.json"))
+        var run = WorkoutRun(startedAt: start, uptime: 80, blocks: [.init(sets: 2, reps: 1)])
+        XCTAssertTrue(run.recordRep(at: 100))
+        let poses = WorkoutPoses(bottom: .init(1, 0, 0), top: .init(0, 1, 0))
+        try store.save(.init(run: run, poses: poses, uptime: 110))
+        let previousUpdate = run.snapshot(at: start, uptime: 111, heartRate: nil)
+
+        guard case .active(var restored, let restoredPoses) = try XCTUnwrap(store.load()) else {
+            return XCTFail("Expected an active workout")
+        }
+        XCTAssertEqual(restored.id, run.id)
+        XCTAssertEqual(restored.reps, 1)
+        XCTAssertEqual(restored.status, .paused)
+        XCTAssertEqual(restored.remainingRest(at: 1), 50)
+        XCTAssertEqual(restored.elapsed(at: 1), 30)
+        XCTAssertEqual(restoredPoses?.top, poses.top)
+        XCTAssertTrue(restored.snapshot(at: start, uptime: 1, heartRate: nil).supersedes(previousUpdate))
+        restored.resume(at: 2)
+        XCTAssertEqual(restored.remainingRest(at: 7), 45)
+        restored.skipRest()
+        restored.beginNextSet()
+        restored.finish(at: start.addingTimeInterval(35), uptime: 7)
+        XCTAssertEqual(restored.complete(averageHeartRate: nil, activeEnergy: nil)?.recordedSets.first?.reps, 1)
+    }
+
+    func testCheckpointRecoversAnInterruptedSaveWithoutDuplicatingHistory() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkoutCheckpointStore(file: directory.appendingPathComponent("active.json"))
+        let archiveFile = directory.appendingPathComponent("workouts.json")
+        var run = WorkoutRun(startedAt: .now, uptime: 0, targetReps: 1)
+        XCTAssertTrue(run.recordRep(at: 4))
+        run.finish(at: .now, uptime: 5)
+        try store.save(.init(run: run, poses: nil, uptime: 5))
+        guard case .active(var restoring, _) = try XCTUnwrap(store.load()) else {
+            return XCTFail("Expected a pending finalization")
+        }
+        XCTAssertEqual(restoring.status, .finishing)
+        let summary = try XCTUnwrap(restoring.complete(averageHeartRate: nil, activeEnergy: nil))
+        try store.save(.completed(summary))
+        var archive = try WorkoutArchive(file: archiveFile)
+        XCTAssertTrue(try archive.insert(summary, enqueue: true))
+        guard case .completed(let pending) = try XCTUnwrap(store.load()) else {
+            return XCTFail("Expected a pending summary")
+        }
+        XCTAssertFalse(try archive.insert(pending, enqueue: true))
+        XCTAssertEqual(archive.pending.map(\.id), [run.id])
+        try store.clear()
+        XCTAssertNil(try store.load())
+    }
+
+    func testFinishingDuringRecalibrationKeepsAnAlreadyStartedSet() {
+        var run = WorkoutRun(startedAt: .now, uptime: 0, targetReps: 10)
+        XCTAssertFalse(run.recordRep(at: 1))
+        run.requireCalibration()
+        run.finish(at: .now, uptime: 2)
+        XCTAssertEqual(run.complete(averageHeartRate: nil, activeEnergy: nil)?.recordedSets.map(\.reps), [1])
+    }
+
+    func testLoadCarriesAcrossMatchingSetsAndUsesTheNextExplicitPlan() throws {
+        let planned = WorkoutLoad(amount: 8, unit: .kilograms, basis: .perHand)
+        let changed = WorkoutLoad(amount: 9.25, unit: .kilograms, basis: .perHand)
+        let nextPlan = WorkoutLoad(amount: 22.5, unit: .pounds, basis: .perHand)
+        var run = WorkoutRun(startedAt: .now, uptime: 0, blocks: [
+            .init(sets: 2, reps: 1, restSeconds: 0, load: planned),
+            .init(reps: 1, load: nextPlan)
+        ])
+        XCTAssertEqual(run.load, planned)
+        run.setLoad(changed)
+        run.setLoad(.init(amount: -.infinity, unit: .kilograms))
+        XCTAssertEqual(run.nextLoad, changed)
+        XCTAssertTrue(run.recordRep(at: 1))
+        run.beginNextSet()
+        XCTAssertEqual(run.load, changed)
+        XCTAssertTrue(run.recordRep(at: 2))
+        run.beginNextSet()
+        XCTAssertEqual(run.load, nextPlan)
+
+        guard case .active(var restored, _) = WorkoutCheckpoint(run: run, poses: nil, uptime: 2) else {
+            return XCTFail("Expected a recoverable workout")
+        }
+        XCTAssertEqual(restored.snapshot(at: .now, uptime: 0, heartRate: nil).load, nextPlan)
+        restored.finish(at: .now, uptime: 0)
+        let summary = try XCTUnwrap(restored.complete(averageHeartRate: nil, activeEnergy: nil))
+        XCTAssertEqual(summary.recordedSets.map(\.load), [changed, changed, nextPlan])
+        XCTAssertEqual(try JSONDecoder().decode(WorkoutSummary.self, from: JSONEncoder().encode(summary)), summary)
+        XCTAssertNil(try JSONDecoder().decode(WorkoutBlock.self, from: Data(
+            #"{"exercise":"bicepCurl","sets":1,"reps":10,"restSeconds":60}"#.utf8
+        )).load)
+    }
+
+    func testLastComparableSetIgnoresUnloggedWeightAndDifferentExercises() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var archive = try WorkoutArchive(file: directory.appendingPathComponent("workouts.json"))
+        let perHand = WorkoutLoad(amount: 8, unit: .kilograms, basis: .perHand)
+        let total = WorkoutLoad(amount: 20, unit: .pounds)
+        let expected = RecordedWorkoutSet(position: 1, exercise: .bicepCurl, targetReps: 10, reps: 9, load: perHand)
+        let start = Date(timeIntervalSinceReferenceDate: 100)
+        let sets = [
+            expected,
+            .init(position: 2, exercise: .bicepCurl, targetReps: 10, reps: 10, load: total),
+            .init(position: 3, exercise: .bicepCurl, targetReps: 10, reps: 0, load: perHand),
+            .init(position: 4, exercise: .lateralRaise, targetReps: 10, reps: 10, load: perHand),
+            .init(position: 5, exercise: .bicepCurl, targetReps: 10, reps: 10)
+        ]
+        try archive.insert(.init(id: UUID(), startedAt: start, endedAt: start.addingTimeInterval(30),
+                                 duration: 30, targetReps: 50, reps: 39, completion: .belowGoal, sets: sets))
+        XCTAssertEqual(archive.lastLoadedSet(for: .bicepCurl, basis: .perHand), expected)
+        XCTAssertEqual(archive.lastLoadedSet(for: .bicepCurl)?.load, total)
+        XCTAssertNil(archive.lastLoadedSet(for: .bodyweightSquat))
+    }
+
     func testGoalStartsRestAndExpiryOnlyMakesTheNextSetReadyOnce() throws {
         let start = Date(timeIntervalSinceReferenceDate: 100)
         var run = WorkoutRun(startedAt: start, uptime: 10, blocks: [.init(sets: 2, reps: 2, restSeconds: 30)])

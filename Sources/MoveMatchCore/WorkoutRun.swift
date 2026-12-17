@@ -1,7 +1,7 @@
 import Foundation
 
 /// The Watch owns the workout. Uptime drives both timers independently of wall-clock changes.
-public struct WorkoutRun: Sendable {
+public struct WorkoutRun: Codable, Sendable {
     public let id: UUID
     public let startedAt: Date
     public let routineName: String?
@@ -12,6 +12,7 @@ public struct WorkoutRun: Sendable {
     public private(set) var phase = SetPhase.lifting
     public private(set) var endedAt: Date?
     public private(set) var countsWithMotion: Bool
+    public private(set) var load: WorkoutLoad?
     private var setIndex = 0
     private var pastSets: [RecordedWorkoutSet] = []
     private var sensorReps = 0
@@ -21,7 +22,7 @@ public struct WorkoutRun: Sendable {
     private var pausedRest: TimeInterval?
     private var runningSince: TimeInterval?
     private var accumulated: TimeInterval = 0
-    private var sequence: UInt64 = 0
+    public private(set) var sequence: UInt64 = 0
     private var wasInterrupted = false
 
     public var exercise: Exercise { plan[setIndex].exercise }
@@ -30,6 +31,13 @@ public struct WorkoutRun: Sendable {
     public var setCount: Int { plan.count }
     public var isFinalSet: Bool { setPosition == setCount }
     public var nextExercise: Exercise? { isFinalSet ? nil : plan[setIndex + 1].exercise }
+    public var nextTargetReps: Int? { isFinalSet ? nil : plan[setIndex + 1].reps }
+    public var nextLoad: WorkoutLoad? {
+        guard !isFinalSet else { return nil }
+        let next = plan[setIndex + 1]
+        if next.exercise == exercise, next.load == plan[setIndex].load { return load }
+        return next.load
+    }
 
     public init(id: UUID = UUID(), startedAt: Date, uptime: TimeInterval, targetReps: Int) {
         self.init(id: id, startedAt: startedAt, uptime: uptime,
@@ -46,6 +54,7 @@ public struct WorkoutRun: Sendable {
         let plan = valid.isEmpty ? [WorkoutBlock()] : valid.flatMap { Array(repeating: $0, count: $0.sets) }
         self.plan = plan
         self.countsWithMotion = plan[0].exercise.usesMotion && !manualCounting
+        self.load = plan[0].load
     }
 
     public func elapsed(at uptime: TimeInterval) -> TimeInterval {
@@ -55,6 +64,22 @@ public struct WorkoutRun: Sendable {
     public func remainingRest(at uptime: TimeInterval) -> TimeInterval? {
         guard phase == .resting else { return nil }
         return restDeadline.map { max(0, $0 - uptime) } ?? pausedRest
+    }
+
+    /// Persist frozen durations so the checkpoint also works after a device restart.
+    func frozenForRecovery(at uptime: TimeInterval, reservingUpdates: UInt64) -> Self {
+        var copy = self
+        copy.pause(at: uptime)
+        // A restored run must supersede any snapshots sent since the last disk write.
+        copy.sequence += reservingUpdates
+        return copy
+    }
+
+    var isRecoverable: Bool {
+        plan.indices.contains(setIndex) && plan.allSatisfy(\.isValid)
+            && (status == .paused || (status == .finishing && endedAt != nil))
+            && runningSince == nil && restDeadline == nil
+            && sequence < UInt64.max - 64
     }
 
     /// True only on the first goal crossing in each set, for haptic feedback.
@@ -108,6 +133,7 @@ public struct WorkoutRun: Sendable {
     public mutating func beginNextSet() {
         guard status == .running, phase == .ready, let nextExercise else { return }
         pastSets.append(currentSet)
+        load = nextLoad
         let changingExercise = exercise != nextExercise
         if changingExercise { countsWithMotion = nextExercise.usesMotion }
         phase = changingExercise && countsWithMotion ? .preparing : .lifting
@@ -118,6 +144,12 @@ public struct WorkoutRun: Sendable {
         movementAnalysis = nil
     }
 
+    public mutating func setLoad(_ load: WorkoutLoad?) {
+        guard status == .running || status == .paused, phase != .preparing,
+              load?.isValid ?? true else { return }
+        self.load = load
+    }
+
     public mutating func updateMovementAnalysis(_ result: MovementAnalysisSummary?) {
         guard status == .running, phase == .lifting, countsWithMotion else { return }
         movementAnalysis = result
@@ -126,6 +158,11 @@ public struct WorkoutRun: Sendable {
     public mutating func finishCalibration() {
         guard status == .running, phase == .preparing else { return }
         phase = .lifting
+    }
+
+    public mutating func requireCalibration() {
+        guard phase == .lifting, countsWithMotion else { return }
+        phase = .preparing
     }
 
     @discardableResult
@@ -166,7 +203,8 @@ public struct WorkoutRun: Sendable {
     public mutating func complete(averageHeartRate: Double?, activeEnergy: Double?) -> WorkoutSummary? {
         guard status == .finishing, let endedAt else { return nil }
         status = wasInterrupted ? .interrupted : .finished
-        let performed = phase == .preparing ? pastSets : pastSets + [currentSet]
+        let unstartedSet = phase == .preparing && reps == 0 && sensorReps == 0
+        let performed = unstartedSet ? pastSets : pastSets + [currentSet]
         let reachedGoal = performed.count == setCount && performed.allSatisfy(\.reachedGoal)
         let completion: WorkoutCompletion = wasInterrupted ? .interrupted : (reachedGoal ? .goalReached : .belowGoal)
         return .init(
@@ -186,13 +224,13 @@ public struct WorkoutRun: Sendable {
             targetReps: targetReps, reps: reps, heartRate: heartRate, elapsed: elapsed(at: uptime), state: status,
             setProgress: .init(position: setPosition, totalSets: setCount, phase: phase,
                                remainingRest: rest, restEndsAt: deadline),
-            routineName: routineName
+            routineName: routineName, load: load
         )
     }
 
     private var currentSet: RecordedWorkoutSet {
         .init(position: setPosition, exercise: exercise, targetReps: targetReps, reps: reps,
-              movementAnalysis: movementAnalysis, sensorReps: countsWithMotion ? sensorReps : nil)
+              movementAnalysis: movementAnalysis, sensorReps: countsWithMotion ? sensorReps : nil, load: load)
     }
 
     private mutating func clearRest() {

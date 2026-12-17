@@ -1,3 +1,4 @@
+import MoveMatchCore
 import SwiftUI
 
 enum WorkoutDisplay {
@@ -23,6 +24,15 @@ enum WorkoutDisplay {
 
     static func energy(_ value: Double?) -> String {
         value.map { "\($0.formatted(.number.precision(.fractionLength(0)))) kcal" } ?? "Unavailable"
+    }
+
+    static func load(_ value: WorkoutLoad) -> String {
+        let weight = "\(value.amount.formatted(.number.precision(.fractionLength(0...2)))) \(value.unit.symbol)"
+        return value.basis == .perHand ? "\(weight) per hand" : weight
+    }
+
+    static func loadBasis(_ basis: WorkoutLoad.Basis) -> String {
+        basis == .perHand ? "Per hand" : "Total"
     }
 }
 

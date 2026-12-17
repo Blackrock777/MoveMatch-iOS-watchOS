@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Vector3: Equatable, Sendable {
+public struct Vector3: Codable, Equatable, Sendable {
     public let x: Double
     public let y: Double
     public let z: Double

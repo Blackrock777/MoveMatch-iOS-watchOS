@@ -59,14 +59,22 @@ final class WatchWorkoutModel {
     private(set) var connection = WatchLink.connecting
     private(set) var summary: WorkoutSummary?
     private(set) var saveNeedsRetry = false
-    var notice: String? { storageNotice ?? workoutNotice ?? routineNotice }
+    private(set) var recoveredWorkout = false
+    var notice: String? { storageNotice ?? checkpointNotice ?? workoutNotice ?? routineNotice }
 
     private var run: WorkoutRun?
     private var workoutNotice: String?
     private var storageNotice: String?
+    private var checkpointNotice: String?
+    private var checkpointStore: WorkoutCheckpointStore?
+    private var needsHealthRecovery = false
+    private var healthRecoveryInProgress = false
+    private var reservedSequence: UInt64 = 0
+    private var lastCheckpointAt: TimeInterval = 0
     private var capture = PoseCapture()
     private var bottom: Vector3?
     private var calibration: MovementCalibration?
+    private var calibrationPoses: WorkoutPoses?
     private var detector: MovementDetector?
     @ObservationIgnored private var analyzer: MovementAnalyzer?
     private var useHealth = false
@@ -85,7 +93,6 @@ final class WatchWorkoutModel {
     private var lastPublished: TimeInterval = 0
 
     #if DEBUG
-    private var tracePoses: (bottom: Vector3, top: Vector3)?
     private var diagnostics = false
     private var lastDebugUpdate: TimeInterval = 0
     private(set) var debugSample: MotionSample?
@@ -108,6 +115,7 @@ final class WatchWorkoutModel {
         health.onState = { [weak self] state, previous in self?.healthStateChanged(state, from: previous) }
         health.onFinish = { [weak self] metrics, error in self?.complete(with: metrics, error: error) }
         health.onFailure = { [weak self] error in self?.healthFailed(error) }
+        restoreCheckpoint()
         transport.start()
     }
 
@@ -125,8 +133,22 @@ final class WatchWorkoutModel {
     var setCount: Int { run?.setCount ?? manualBlock.sets }
     var setPhase: SetPhase? { run?.phase }
     var nextExercise: Exercise? { run?.nextExercise }
+    var nextTargetReps: Int? { run?.nextTargetReps }
+    var nextLoad: WorkoutLoad? { run?.nextLoad }
+    var load: WorkoutLoad? { run?.load }
     var status: WorkoutStatus? { run?.status }
     var countsWithMotion: Bool { run?.countsWithMotion ?? exercise.usesMotion }
+
+    func lastLoadedSet(for exercise: Exercise, basis: WorkoutLoad.Basis? = nil) -> RecordedWorkoutSet? {
+        archive?.lastLoadedSet(for: exercise, basis: basis)
+    }
+
+    func setLoad(_ load: WorkoutLoad?) {
+        guard !busy else { return }
+        run?.setLoad(load)
+        persistCheckpoint()
+        publish(force: true)
+    }
 
     var summarySyncStatus: String {
         guard let id = summary?.id, !saveNeedsRetry else { return "Save on Watch pending" }
@@ -160,9 +182,7 @@ final class WatchWorkoutModel {
     private func showCalibration() {
         bottom = nil
         calibration = nil
-        #if DEBUG
-        tracePoses = nil
-        #endif
+        calibrationPoses = nil
         calibrationStep = .bottom
         poseProgress = 0
         screen = .calibration
@@ -222,9 +242,7 @@ final class WatchWorkoutModel {
                 return
             }
             self.calibration = calibration
-            #if DEBUG
-            tracePoses = (bottom, pose)
-            #endif
+            calibrationPoses = .init(bottom: bottom, top: pose)
             calibrationStep = .ready
             if !useHealth { workoutNotice = "Motion only · Keep MoveMatch open." }
         case .ready: break
@@ -245,6 +263,7 @@ final class WatchWorkoutModel {
             movementCue = nil
             workoutNotice = useHealth ? nil : "Apple Health is unavailable. Keep MoveMatch open."
             screen = .live
+            persistCheckpoint()
             publish(force: true)
         }
     }
@@ -298,11 +317,22 @@ final class WatchWorkoutModel {
     }
 
     func resume() {
-        guard status == .paused else { return }
-        if useHealth {
-            health.resume()
+        guard status == .paused, !busy else { return }
+        if !useHealth || health.resume() { resumeTracking() }
+    }
+
+    private func resumeTracking() {
+        run?.resume(at: uptime)
+        if recoveredWorkout {
+            recoveredWorkout = false
+            workoutNotice = useHealth ? nil : "Keep MoveMatch open for motion tracking."
+        }
+        if setPhase == .preparing || (setPhase == .lifting && countsWithMotion && calibration == nil) {
+            run?.requireCalibration()
+            if screen != .calibration { showCalibration() }
+            persistCheckpoint()
+            publish(force: true)
         } else {
-            run?.resume(at: uptime)
             beginTracking()
         }
     }
@@ -318,12 +348,14 @@ final class WatchWorkoutModel {
 
     func skipRest() {
         run?.skipRest()
+        persistCheckpoint()
         updateTimers()
         publish(force: true)
     }
 
     func extendRest() {
         run?.extendRest(at: uptime)
+        persistCheckpoint()
         updateTimers()
         publish(force: true)
     }
@@ -334,6 +366,7 @@ final class WatchWorkoutModel {
         analyzer = nil
         if setPhase == .preparing {
             showCalibration()
+            persistCheckpoint()
             publish(force: true)
         } else {
             beginTracking()
@@ -341,7 +374,7 @@ final class WatchWorkoutModel {
     }
 
     func finish() {
-        guard beginFinish(interrupted: false) else { return }
+        guard !busy, beginFinish(interrupted: false) else { return }
         if useHealth, let end = run?.endedAt { health.stop(at: end) }
         else { complete(with: receivedHeartRate, error: nil) }
     }
@@ -353,6 +386,10 @@ final class WatchWorkoutModel {
             guard archive != nil else { return }
             try archive?.insert(summary, enqueue: true)
             storageNotice = nil
+            if let checkpointStore {
+                try? checkpointStore.clear()
+                checkpointNotice = nil
+            }
             saveNeedsRetry = false
             publish(force: true)
             queuePending()
@@ -369,6 +406,7 @@ final class WatchWorkoutModel {
         run = nil
         summary = nil
         simulated = false
+        recoveredWorkout = false
         workoutNotice = nil
         screen = .home
         refreshConnection()
@@ -392,6 +430,7 @@ final class WatchWorkoutModel {
             pause()
             workoutNotice = "Tracking paused in the background. Resume with MoveMatch open."
         }
+        persistCheckpoint()
         #if DEBUG
         if screen == .home, diagnostics { motion.stop() }
         #endif
@@ -402,9 +441,80 @@ final class WatchWorkoutModel {
         syncRoutines()
     }
 
-    func recoverWorkout() async {
-        if await health.recoverOrphan() {
+    func recoverWorkout(reportedByHealthKit: Bool = false) async {
+        guard !healthRecoveryInProgress,
+              needsHealthRecovery || (reportedByHealthKit && run == nil && !busy) else { return }
+        healthRecoveryInProgress = true
+        let restoring = needsHealthRecovery
+        let recovery = await health.recover(startedAt: restoring ? run?.startedAt : nil)
+        healthRecoveryInProgress = false
+        needsHealthRecovery = false
+        if restoring {
+            busy = false
+            useHealth = recovery == .attached
+            if status == .finishing {
+                if useHealth, let end = run?.endedAt { health.stop(at: end) }
+                else { complete(with: receivedHeartRate, error: nil) }
+            } else if useHealth && health.hasStopped {
+                if beginFinish(interrupted: true), let end = run?.endedAt { health.stop(at: end) }
+            } else {
+                if useHealth { health.pause() }
+                else { workoutNotice = "Workout recovered. Keep MoveMatch open if you resume." }
+                updateTimers()
+                publish(force: true)
+                startTicker()
+            }
+        } else if recovery == .orphanEnded {
             workoutNotice = "The previous workout was interrupted before its results could be saved."
+        }
+    }
+
+    private func restoreCheckpoint() {
+        do {
+            let store = WorkoutCheckpointStore(file: try ArchiveLocation.workoutCheckpoint())
+            let checkpoint = try store.load()
+            checkpointStore = store
+            guard let checkpoint else { return }
+            if archive?.contains(checkpoint.id) == true {
+                try? store.clear()
+                return
+            }
+            switch checkpoint {
+            case .active(let run, let poses):
+                self.run = run
+                reservedSequence = run.sequence
+                calibrationPoses = poses
+                if let poses {
+                    calibration = MovementCalibration(exercise: run.exercise, bottom: poses.bottom, top: poses.top)
+                }
+                screen = .live
+                busy = true
+                recoveredWorkout = true
+                needsHealthRecovery = true
+                workoutNotice = "Workout recovered. Resume or finish when ready."
+                updateTimers()
+            case .completed(let summary):
+                self.summary = summary
+                screen = .summary
+                saveNeedsRetry = true
+                retrySave()
+            }
+        } catch {
+            checkpointNotice = "Workout recovery storage couldn’t open."
+        }
+    }
+
+    private func persistCheckpoint() {
+        guard !simulated, let checkpointStore, let run, !run.status.isTerminal, !needsHealthRecovery else { return }
+        let now = uptime
+        lastCheckpointAt = now
+        let checkpoint = WorkoutCheckpoint(run: run, poses: calibrationPoses, uptime: now)
+        do {
+            try checkpointStore.save(checkpoint)
+            reservedSequence = checkpoint.reservedSequence ?? 0
+            checkpointNotice = nil
+        } catch {
+            checkpointNotice = "Recent progress couldn’t be saved for recovery."
         }
     }
 
@@ -435,6 +545,7 @@ final class WatchWorkoutModel {
         summary = nil
         saveNeedsRetry = false
         lastPublished = 0
+        reservedSequence = 0
     }
 
     private func startMotion() throws {
@@ -479,6 +590,7 @@ final class WatchWorkoutModel {
     }
 
     private func didChangeReps(reachedGoal: Bool, previous: SetPhase?) {
+        persistCheckpoint()
         if reachedGoal, !simulated { WKInterfaceDevice.current().play(.success) }
         if previous == .lifting, setPhase != .lifting {
             motion.stop()
@@ -506,14 +618,15 @@ final class WatchWorkoutModel {
             do {
                 try startMotion()
                 #if DEBUG
-                if !simulated, let tracePoses, exercise != .bicepCurl || tuning == .init() {
-                    motion.beginTrace(exercise: exercise, bottom: tracePoses.bottom, top: tracePoses.top)
+                if !simulated, let poses = calibrationPoses, exercise != .bicepCurl || tuning == .init() {
+                    motion.beginTrace(exercise: exercise, bottom: poses.bottom, top: poses.top)
                 }
                 #endif
             } catch {
                 motionFailed(error)
             }
         }
+        persistCheckpoint()
         updateTimers()
         publish(force: true)
     }
@@ -523,6 +636,7 @@ final class WatchWorkoutModel {
         stopCapture()
         detector = nil
         analyzer?.discardCandidate()
+        persistCheckpoint()
         updateTimers()
         publish(force: true)
     }
@@ -533,8 +647,7 @@ final class WatchWorkoutModel {
             if status == .running { setPaused() }
         case .running:
             if status == .paused, previous == .paused {
-                run?.resume(at: uptime)
-                beginTracking()
+                resumeTracking()
             }
         case .stopped:
             if beginFinish(interrupted: true) { workoutNotice = "Apple Health stopped this workout." }
@@ -552,6 +665,7 @@ final class WatchWorkoutModel {
     private func beginFinish(interrupted: Bool) -> Bool {
         guard status == .running || status == .paused else { return false }
         run?.finish(at: .now, uptime: uptime, interrupted: interrupted)
+        persistCheckpoint()
         stopCapture()
         screen = .live
         updateTimers()
@@ -568,6 +682,7 @@ final class WatchWorkoutModel {
         screen = .summary
         if !simulated {
             saveNeedsRetry = true
+            try? checkpointStore?.save(.completed(result))
             retrySave()
         }
     }
@@ -578,6 +693,9 @@ final class WatchWorkoutModel {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 guard let self, run != nil else { return }
                 let restEnded = run?.tick(at: uptime) == true
+                if restEnded || (status == .running && uptime - lastCheckpointAt >= 15) {
+                    persistCheckpoint()
+                }
                 if restEnded, !simulated { WKInterfaceDevice.current().play(.notification) }
                 updateTimers()
                 publish(force: restEnded)
@@ -592,9 +710,13 @@ final class WatchWorkoutModel {
     }
 
     private func publish(force: Bool = false) {
-        guard !simulated else { return }
+        guard !simulated, !needsHealthRecovery else { return }
         if let status, !status.isTerminal {
             guard force || uptime - lastPublished >= (connection == .reachable ? 0.9 : 4.9) else { return }
+            if let run, run.sequence >= reservedSequence {
+                persistCheckpoint()
+                if reservedSequence != 0 && run.sequence >= reservedSequence { return }
+            }
             if let snapshot = run?.snapshot(at: .now, uptime: uptime, heartRate: heartRate) {
                 lastPublished = uptime
                 transport.publish(snapshot)

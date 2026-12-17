@@ -1,5 +1,30 @@
 import Foundation
 
+public struct WorkoutLoad: Codable, Equatable, Sendable {
+    public enum Unit: String, CaseIterable, Codable, Sendable {
+        case kilograms, pounds
+
+        public var symbol: String { self == .kilograms ? "kg" : "lb" }
+    }
+
+    public enum Basis: String, CaseIterable, Codable, Sendable {
+        case total, perHand
+    }
+
+    public static let amountRange = 0.25...1000.0
+    public var amount: Double
+    public var unit: Unit
+    public var basis: Basis
+
+    public init(amount: Double, unit: Unit, basis: Basis = .total) {
+        self.amount = amount
+        self.unit = unit
+        self.basis = basis
+    }
+
+    public var isValid: Bool { Self.amountRange.contains(amount) }
+}
+
 public struct WorkoutBlock: Codable, Equatable, Sendable {
     public static let setRange = 1...10
     public static let repRange = 1...50
@@ -9,16 +34,20 @@ public struct WorkoutBlock: Codable, Equatable, Sendable {
     public var sets: Int
     public var reps: Int
     public var restSeconds: Int
+    public var load: WorkoutLoad?
 
-    public init(exercise: Exercise = .bicepCurl, sets: Int = 1, reps: Int = 10, restSeconds: Int = 60) {
+    public init(exercise: Exercise = .bicepCurl, sets: Int = 1, reps: Int = 10, restSeconds: Int = 60,
+                load: WorkoutLoad? = nil) {
         self.exercise = exercise
         self.sets = sets
         self.reps = reps
         self.restSeconds = restSeconds
+        self.load = load
     }
 
     public var isValid: Bool {
         Self.setRange.contains(sets) && Self.repRange.contains(reps) && Self.restRange.contains(restSeconds)
+            && (load?.isValid ?? true)
     }
 }
 
@@ -50,18 +79,20 @@ public struct RecordedWorkoutSet: Codable, Equatable, Identifiable, Sendable {
     public let reps: Int
     public let sensorReps: Int?
     public let movementAnalysis: MovementAnalysisSummary?
+    public let load: WorkoutLoad?
 
     public var id: Int { position }
     public var reachedGoal: Bool { reps >= targetReps }
 
     public init(position: Int, exercise: Exercise, targetReps: Int, reps: Int,
-                movementAnalysis: MovementAnalysisSummary? = nil, sensorReps: Int? = nil) {
+                movementAnalysis: MovementAnalysisSummary? = nil, sensorReps: Int? = nil, load: WorkoutLoad? = nil) {
         self.position = position
         self.exercise = exercise
         self.targetReps = targetReps
         self.reps = reps
         self.movementAnalysis = movementAnalysis
         self.sensorReps = sensorReps
+        self.load = load
     }
 }
 

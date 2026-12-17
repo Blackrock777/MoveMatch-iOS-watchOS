@@ -4,7 +4,7 @@ import WatchKit
 @MainActor
 final class MoveMatchWatchDelegate: NSObject, WKApplicationDelegate {
     func handleActiveWorkoutRecovery() {
-        Task { await WatchWorkoutModel.shared.recoverWorkout() }
+        Task { await WatchWorkoutModel.shared.recoverWorkout(reportedByHealthKit: true) }
     }
 }
 
@@ -17,6 +17,7 @@ struct MoveMatchWatchApp: App {
         WindowGroup {
             NavigationStack {
                 WatchWorkoutView(model: model)
+                    .task { await model.recoverWorkout() }
             }
         }
         .backgroundTask(.watchConnectivity) {

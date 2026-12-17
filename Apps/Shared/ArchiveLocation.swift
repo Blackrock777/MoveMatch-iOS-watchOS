@@ -9,6 +9,12 @@ enum ArchiveLocation {
         try directory().appendingPathComponent("routines.json")
     }
 
+    #if os(watchOS)
+    static func workoutCheckpoint() throws -> URL {
+        try directory().appendingPathComponent("active-workout.json")
+    }
+    #endif
+
     private static func directory() throws -> URL {
         try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask,

@@ -240,6 +240,10 @@ struct PhoneRootView: View {
             if let progress = snapshot.setProgress {
                 Text("Set \(progress.position) of \(progress.totalSets)").font(.headline)
             }
+            if let load = snapshot.load {
+                Label(WorkoutDisplay.load(load), systemImage: "scalemass")
+                    .font(.subheadline)
+            }
             Label(isFresh ? liveStatus(snapshot) : "Waiting for Watch updates",
                   systemImage: isFresh ? "waveform.path" : "clock")
                 .font(.subheadline.weight(.semibold))
@@ -394,6 +398,11 @@ private struct WorkoutDetails: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Set \(set.position) · \(set.exercise.selectionTitle)").font(.headline)
                         Text("\(set.reps) of \(WorkoutDisplay.repetitions(set.targetReps))").foregroundStyle(.secondary)
+                        if let load = set.load {
+                            Label(WorkoutDisplay.load(load), systemImage: "scalemass")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     .accessibilityElement(children: .combine)
                     if let sensorReps = set.sensorReps {
