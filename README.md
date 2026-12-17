@@ -8,6 +8,8 @@ MoveMatch is a native iPhone and Apple Watch gym assistant for Apple Developer A
 - Open **Today → Exercise Guide** for original offline demonstrations with playback, pose controls and written cues. Open a synced set’s **Compare Rep Count** to compare raw Watch detections with an independent hand tally. [Exercise testing guide](Docs/EXERCISE-VALIDATION.md)
 - Configure sets, reps and rest for a quick workout. The Watch gives a goal haptic, starts rest between sets, and gives a different haptic when the timer expires. Skip rest, add 15 seconds, or start the next set when ready.
 - Correct the current count with the minus and plus controls. If you correct a just-finished set below its goal, tracking resumes for that set. Use **Count Manually** during calibration or a set if you need to switch to manual logging.
+- Add weight in Quick Workout, a routine or a set. Choose kilograms or pounds and whether the weight is total or per hand. The rest screen shows the next set and the most recent comparable weighted set from a saved workout.
+- Reopen the Watch app after an interruption to resume the recovered workout or finish it. A saved rest countdown restarts when you resume.
 - Build and reorder routines on iPhone. The Watch keeps its last downloaded library and copies the selected routine before starting. If the exercise changes, it asks for the new calibration before tracking.
 - Use **Dashboard**, **Live Workout**, **History**, **Progress** and **Routines** on iPhone. Charts use recorded workouts, with daily and weekly views and an exercise filter.
 - Opt in to **Motion Insights** on Watch to see experimental per-set range, tempo, duration and partial wrist arcs in iPhone workout details.
@@ -66,7 +68,7 @@ The Watch owns the workout. It writes the completed summary and pending delivery
 
 - Continuous lifts and returns are covered by synthetic tests for curls, both raises and kickbacks. Real-world curl accuracy still needs confirmation. Lateral raises, front raises, kickbacks and Motion Insights remain experimental until measured on physical hardware.
 - The Watch senses one wrist. Grip rotation, loose fit, torso movement and exercises with similar wrist trajectories can cause missed or extra counts. Motion Insights describe wrist motion relative to your calibration.
-- Allow Apple Health workout writing for Watch background runtime. A motion-only workout pauses when the app is backgrounded. An interrupted app process can lose an in-progress set. Finished local workouts and downloaded routines survive relaunch.
+- Allow Apple Health workout writing for Watch background runtime. A motion-only workout pauses when the app is backgrounded. The Watch checkpoints completed reps, set changes and rest state so they can be recovered after relaunch. A rep interrupted before detection may need to be logged manually.
 - Live updates can be delayed or temporarily unavailable. The phone shows the last accepted snapshot while waiting. Queued workout delivery requires an actual paired device test. Update both apps together to exchange the new exercise and set data.
 - Progress groups sessions by their local completion date. Exercise filters count that exercise’s repetitions. Frequency and duration describe full sessions that contained the selected exercise.
 - Automatic exercise classification requires labeled Watch recordings and its own validation. [Engineering review](Docs/ENGINEERING-REVIEW.md) · [Machine learning roadmap](Docs/ML-ROADMAP.md)

@@ -38,6 +38,10 @@ A `WorkoutBlock` gives one exercise, set count, rep target and rest duration. `W
 
 Workout time uses device uptime, includes programmed rest and excludes explicit pauses. Rest uses the same monotonic clock, so a change to the device’s wall clock does not jump the countdown. The phone uses the Watch’s most recent deadline for the live countdown and shows the last received data when updates are delayed.
 
+The Watch writes an atomic checkpoint as the workout progresses. It stores elapsed time and remaining rest as durations, so recovery works even if the device uptime has restarted. A restored workout opens paused. When HealthKit can recover the same session, MoveMatch reattaches to it. Otherwise the workout can continue in the foreground with local logging. The workout ID lets recovery recognize any summary that already reached history.
+
+Optional set weight stores the amount, unit and whether that amount is total or per hand. A set's last-workout reference matches the exercise and the load basis when one was selected. Older workouts still open without a weight value.
+
 ## What Motion Insights measure
 
 The optional observer reads the detector’s progress without deciding whether a rep counts. It estimates the time from the first meaningful departure to the detector’s confirmed finish. The highest measured wrist angle splits that interval into up and down tempo. Per-set values include average range relative to calibration and the spread between the smallest and largest measured peak. An observed partial arc is a meaningful departure and return that stayed below the raise threshold. Noise, gaps and interrupted candidates are excluded where the observer can identify them.

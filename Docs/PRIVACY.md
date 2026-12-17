@@ -8,4 +8,6 @@ You can change Apple Health permissions in the Health app. To remove MoveMatchâ€
 
 The development build offers optional trace capture through an Xcode launch argument. If enabled, it writes one bounded set of wrist motion and calibration samples to the local Xcode console and a temporary file in the Watch app container. It excludes HealthKit values and account identifiers. The app does not sync these captures.
 
+The Watch stores one local checkpoint with active set progress, recorded weights, timing and the captured calibration poses. After a successful save, it removes the checkpoint. Completed set weights sync as part of the workout summary.
+
 If you choose to send feedback through TestFlight, Appleâ€™s TestFlight feedback process applies. Avoid including screenshots that show health information you do not wish to share.
