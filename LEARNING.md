@@ -38,6 +38,10 @@ A `WorkoutBlock` gives one exercise, set count, rep target and rest duration. `W
 
 Workout time uses device uptime, includes programmed rest and excludes explicit pauses. Rest uses the same monotonic clock, so a change to the device’s wall clock does not jump the countdown. The phone uses the Watch’s most recent deadline for the live countdown and shows the last received data when updates are delayed.
 
+The Watch writes an atomic checkpoint as the workout progresses. It stores elapsed time and remaining rest as durations, so recovery works even if the device uptime has restarted. A restored workout opens paused. When HealthKit can recover the same session, MoveMatch reattaches to it. Otherwise the workout can continue in the foreground with local logging. The workout ID lets recovery recognize any summary that already reached history.
+
+Optional set weight stores the amount, unit and whether that amount is total or per hand. A set's last-workout reference matches the exercise and the load basis when one was selected. Older workouts still open without a weight value.
+
 ## What Motion Insights measure
 
 The optional observer reads the detector’s progress without deciding whether a rep counts. It estimates the time from the first meaningful departure to the detector’s confirmed finish. The highest measured wrist angle splits that interval into up and down tempo. Per-set values include average range relative to calibration and the spread between the smallest and largest measured peak. An observed partial arc is a meaningful departure and return that stayed below the raise threshold. Noise, gaps and interrupted candidates are excluded where the observer can identify them.
@@ -49,6 +53,10 @@ A Watch Debug build has an opt-in console recorder. It logs the two calibration 
 ## HealthKit and independence
 
 The Watch asks to write workouts and read heart rate and active energy. A traditional strength training session keeps the Watch workout active in the background when permissions allow. The builder provides available measurements and saves one HealthKit workout for the entire session, including routines with several exercises. A missing measurement displays as **Unavailable** because HealthKit does not disclose read denial. MoveMatch’s local summary holds its own set breakdown. [Apple’s workout-session guide](https://developer.apple.com/documentation/healthkit/running-workout-sessions)
+
+Live snapshots include the builder’s cumulative active energy in kcal. The summary uses the final value after collection ends. This estimate covers the entire workout and is independent of the weight and rep entries. The optional snapshot field lets older phone and Watch builds keep exchanging messages. [Apple’s measurement guide](https://support.apple.com/en-us/105002)
+
+The optional Watch heart-rate reminder uses the newest sample’s HealthKit timestamp. Above-limit samples must span at least eight seconds. Repeating the same timestamp during a calorie update cannot confirm an alert. The reminder clears when readings fall at least five bpm below the limit, after 20 seconds without a current sample, or on pause or finish. These intervals control the UI response to intermittent readings. The preference stays on the Watch. The app displays a banner and posts an accessibility announcement. Watch haptics interrupt heart-rate sampling, so the reminder uses those visual and accessibility cues. [HealthKit sample times](https://developer.apple.com/documentation/healthkit/hkstatistics/mostrecentquantitydateinterval()) · [WatchKit haptic behavior](https://developer.apple.com/documentation/watchkit/wkinterfacedevice/play(_:))
 
 ## Sync and local storage
 

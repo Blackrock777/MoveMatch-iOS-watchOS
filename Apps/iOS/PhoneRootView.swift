@@ -240,6 +240,10 @@ struct PhoneRootView: View {
             if let progress = snapshot.setProgress {
                 Text("Set \(progress.position) of \(progress.totalSets)").font(.headline)
             }
+            if let load = snapshot.load {
+                Label(WorkoutDisplay.load(load), systemImage: "scalemass")
+                    .font(.subheadline)
+            }
             Label(isFresh ? liveStatus(snapshot) : "Waiting for Watch updates",
                   systemImage: isFresh ? "waveform.path" : "clock")
                 .font(.subheadline.weight(.semibold))
@@ -283,6 +287,7 @@ struct PhoneRootView: View {
         Group {
             WorkoutMetric(title: "Time", value: WorkoutDisplay.duration(snapshot.elapsed), symbol: "timer")
             WorkoutMetric(title: "Heart rate", value: WorkoutDisplay.heartRate(snapshot.heartRate), symbol: "heart.fill")
+            WorkoutMetric(title: "Active calories", value: WorkoutDisplay.energy(snapshot.activeEnergy), symbol: "flame")
         }
     }
 
@@ -290,6 +295,11 @@ struct PhoneRootView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(snapshot.state.title, systemImage: "flag.checkered").font(.headline)
             Text("\(snapshot.reps) of \(WorkoutDisplay.repetitions(snapshot.targetReps)) · \(WorkoutDisplay.duration(snapshot.elapsed))")
+            if let activeEnergy = snapshot.activeEnergy {
+                Label(WorkoutDisplay.energy(activeEnergy), systemImage: "flame")
+                    .accessibilityLabel("Active calories")
+                    .accessibilityValue(WorkoutDisplay.energy(activeEnergy))
+            }
             if let completed = model.workouts.first(where: { $0.id == snapshot.id }) {
                 NavigationLink("View workout details") { WorkoutDetails(workout: completed) }
             } else {
@@ -387,13 +397,23 @@ private struct WorkoutDetails: View {
                 LabeledContent("Sets started", value: "\(workout.recordedSets.count) of \(workout.plannedSetCount ?? workout.recordedSets.count)")
                 LabeledContent("Duration", value: WorkoutDisplay.duration(workout.duration))
                 LabeledContent("Avg. heart rate", value: WorkoutDisplay.heartRate(workout.averageHeartRate))
-                LabeledContent("Active energy", value: WorkoutDisplay.energy(workout.activeEnergy))
+                LabeledContent("Active calories", value: WorkoutDisplay.energy(workout.activeEnergy))
+                if workout.activeEnergy != nil {
+                    Text("Apple Health estimate for the whole workout.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             Section("Set breakdown") {
                 ForEach(workout.recordedSets) { set in
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Set \(set.position) · \(set.exercise.selectionTitle)").font(.headline)
                         Text("\(set.reps) of \(WorkoutDisplay.repetitions(set.targetReps))").foregroundStyle(.secondary)
+                        if let load = set.load {
+                            Label(WorkoutDisplay.load(load), systemImage: "scalemass")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     .accessibilityElement(children: .combine)
                     if let sensorReps = set.sensorReps {

@@ -25,6 +25,18 @@ public struct WorkoutArchive {
     public func contains(_ id: UUID) -> Bool { contents.workouts.contains { $0.id == id } }
     public func isPending(_ id: UUID) -> Bool { contents.pending.contains(id) }
 
+    public func lastLoadedSet(for exercise: Exercise, basis: WorkoutLoad.Basis? = nil) -> RecordedWorkoutSet? {
+        for workout in workouts {
+            if let set = workout.recordedSets.last(where: { set in
+                guard set.exercise == exercise, set.reps > 0, let load = set.load, load.isValid else { return false }
+                return basis == nil || load.basis == basis
+            }) {
+                return set
+            }
+        }
+        return nil
+    }
+
     @discardableResult
     public mutating func insert(_ workout: WorkoutSummary, enqueue: Bool = false) throws -> Bool {
         guard !contains(workout.id) else { return false }

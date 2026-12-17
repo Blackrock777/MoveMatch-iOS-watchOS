@@ -14,5 +14,6 @@ xcuserdata/
 *.p8
 .env*
 workouts.json
+active-workout.json
 routines.json
 *.motiontrace

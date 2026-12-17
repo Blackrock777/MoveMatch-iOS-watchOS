@@ -3,8 +3,11 @@ import HealthKit
 
 @MainActor
 final class WorkoutHealthService: NSObject {
+    enum Recovery { case attached, orphanEnded, unavailable }
+
     struct Metrics {
         var heartRate: Double?
+        var heartRateMeasuredAt: Date?
         var averageHeartRate: Double?
         var activeEnergy: Double?
     }
@@ -48,15 +51,7 @@ final class WorkoutHealthService: NSObject {
         config.activityType = .traditionalStrengthTraining
         config.locationType = .indoor
         let session = try HKWorkoutSession(healthStore: store, configuration: config)
-        let builder = session.associatedWorkoutBuilder()
-        builder.dataSource = HKLiveWorkoutDataSource(healthStore: store, workoutConfiguration: config)
-        session.delegate = self
-        builder.delegate = self
-        self.session = session
-        self.builder = builder
-        metrics = .init()
-        finalizing = false
-        requestedStop = false
+        let builder = attach(session)
         session.startActivity(with: date)
 
         do {
@@ -76,7 +71,13 @@ final class WorkoutHealthService: NSObject {
     }
 
     func pause() { session?.pause() }
-    func resume() { session?.resume() }
+    func resume() -> Bool {
+        if session?.state == .running { return true }
+        session?.resume()
+        return false
+    }
+
+    var hasStopped: Bool { session?.state == .stopped }
 
     func stop(at date: Date) {
         guard let session, !requestedStop, !finalizing else { return }
@@ -88,15 +89,34 @@ final class WorkoutHealthService: NSObject {
         }
     }
 
-    func recoverOrphan() async -> Bool {
-        // The current version intentionally has no on-disk active-run checkpoint.
-        // End only a recovered MoveMatch session, so it cannot keep recording invisibly.
+    func recover(startedAt: Date?) async -> Recovery {
         guard session == nil, HKHealthStore.isHealthDataAvailable(),
               let recovered = try? await store.recoverActiveWorkoutSession(),
-              session == nil else { return false }
+              session == nil else { return .unavailable }
+        if let startedAt, let healthStart = recovered.startDate,
+           abs(healthStart.timeIntervalSince(startedAt)) < 1,
+           recovered.state == .running || recovered.state == .paused || recovered.state == .stopped {
+            let builder = attach(recovered)
+            updateMetrics(builder)
+            return .attached
+        }
+        // A session without a matching MoveMatch checkpoint cannot be resumed safely.
         recovered.end()
         recovered.associatedWorkoutBuilder().discardWorkout()
-        return true
+        return .orphanEnded
+    }
+
+    private func attach(_ session: HKWorkoutSession) -> HKLiveWorkoutBuilder {
+        let builder = session.associatedWorkoutBuilder()
+        builder.dataSource = HKLiveWorkoutDataSource(healthStore: store, workoutConfiguration: session.workoutConfiguration)
+        session.delegate = self
+        builder.delegate = self
+        self.session = session
+        self.builder = builder
+        metrics = .init()
+        finalizing = false
+        requestedStop = false
+        return builder
     }
 
     private func finalize(at date: Date) {
@@ -151,6 +171,7 @@ final class WorkoutHealthService: NSObject {
         let bpm = HKUnit.count().unitDivided(by: .minute())
         let statistics = builder.statistics(for: heartType)
         metrics.heartRate = statistics?.mostRecentQuantity()?.doubleValue(for: bpm)
+        metrics.heartRateMeasuredAt = statistics?.mostRecentQuantityDateInterval()?.end
         metrics.averageHeartRate = statistics?.averageQuantity()?.doubleValue(for: bpm)
         metrics.activeEnergy = builder.statistics(for: energyType)?.sumQuantity()?.doubleValue(for: .kilocalorie())
         onMetrics?(metrics)

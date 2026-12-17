@@ -125,16 +125,18 @@ public struct WorkoutSnapshot: Codable, Equatable, Identifiable, Sendable {
     public let targetReps: Int
     public let reps: Int
     public let heartRate: Double?
+    public let activeEnergy: Double?
     public let elapsed: TimeInterval
     public let state: WorkoutStatus
     public let setProgress: WorkoutSetProgress?
     public let routineName: String?
+    public let load: WorkoutLoad?
 
     public init(
         id: UUID, exercise: Exercise = .bicepCurl, startedAt: Date, sequence: UInt64,
         updatedAt: Date, targetReps: Int, reps: Int, heartRate: Double?,
         elapsed: TimeInterval, state: WorkoutStatus, setProgress: WorkoutSetProgress? = nil,
-        routineName: String? = nil
+        routineName: String? = nil, load: WorkoutLoad? = nil, activeEnergy: Double? = nil
     ) {
         self.id = id
         self.exercise = exercise
@@ -144,10 +146,12 @@ public struct WorkoutSnapshot: Codable, Equatable, Identifiable, Sendable {
         self.targetReps = targetReps
         self.reps = reps
         self.heartRate = heartRate
+        self.activeEnergy = activeEnergy
         self.elapsed = elapsed
         self.state = state
         self.setProgress = setProgress
         self.routineName = routineName
+        self.load = load
     }
 
     public func supersedes(_ current: Self?) -> Bool {
@@ -167,7 +171,8 @@ public extension WorkoutSummary {
         .init(
             id: id, exercise: exercise, startedAt: startedAt, sequence: .max,
             updatedAt: endedAt, targetReps: targetReps, reps: reps, heartRate: nil,
-            elapsed: duration, state: completion == .interrupted ? .interrupted : .finished, routineName: routineName
+            elapsed: duration, state: completion == .interrupted ? .interrupted : .finished,
+            routineName: routineName, activeEnergy: activeEnergy
         )
     }
 }

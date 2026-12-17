@@ -99,15 +99,34 @@ private struct RoutineEditor: View {
                                     Text(exercise.selectionTitle).tag(exercise)
                                 }
                             }
+                            .onChange(of: block.value.exercise) { _, _ in block.value.load = nil }
                             Stepper("Sets · \(block.value.sets)", value: $block.value.sets, in: WorkoutBlock.setRange)
                             Stepper("Reps per set · \(block.value.reps)", value: $block.value.reps, in: WorkoutBlock.repRange)
                             Stepper("Rest · \(block.value.restSeconds) seconds", value: $block.value.restSeconds,
                                     in: WorkoutBlock.restRange, step: 5)
+                            if let load = Binding($block.value.load) {
+                                TextField("Weight", value: load.amount, format: .number)
+                                    .keyboardType(.decimalPad)
+                                Picker("Unit", selection: load.unit) {
+                                    ForEach(WorkoutLoad.Unit.allCases, id: \.self) { Text($0.symbol).tag($0) }
+                                }
+                                Picker("Load", selection: load.basis) {
+                                    ForEach(WorkoutLoad.Basis.allCases, id: \.self) { Text(WorkoutDisplay.loadBasis($0)).tag($0) }
+                                }
+                                Button("Clear Weight", role: .destructive) { block.value.load = nil }
+                            } else {
+                                Button("Add Weight", systemImage: "scalemass") {
+                                    block.value.load = .init(amount: 0, unit: .kilograms)
+                                }
+                            }
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(block.value.exercise.selectionTitle)
                                 Text("\(block.value.sets) × \(block.value.reps) · \(block.value.restSeconds)s rest")
                                     .font(.caption).foregroundStyle(.secondary)
+                                if let load = block.value.load, load.isValid {
+                                    Text(WorkoutDisplay.load(load)).font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
