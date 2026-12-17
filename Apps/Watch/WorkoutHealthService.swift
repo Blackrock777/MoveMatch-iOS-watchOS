@@ -7,6 +7,7 @@ final class WorkoutHealthService: NSObject {
 
     struct Metrics {
         var heartRate: Double?
+        var heartRateMeasuredAt: Date?
         var averageHeartRate: Double?
         var activeEnergy: Double?
     }
@@ -170,6 +171,7 @@ final class WorkoutHealthService: NSObject {
         let bpm = HKUnit.count().unitDivided(by: .minute())
         let statistics = builder.statistics(for: heartType)
         metrics.heartRate = statistics?.mostRecentQuantity()?.doubleValue(for: bpm)
+        metrics.heartRateMeasuredAt = statistics?.mostRecentQuantityDateInterval()?.end
         metrics.averageHeartRate = statistics?.averageQuantity()?.doubleValue(for: bpm)
         metrics.activeEnergy = builder.statistics(for: energyType)?.sumQuantity()?.doubleValue(for: .kilocalorie())
         onMetrics?(metrics)

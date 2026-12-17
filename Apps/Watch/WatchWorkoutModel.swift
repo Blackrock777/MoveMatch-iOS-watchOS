@@ -56,6 +56,9 @@ final class WatchWorkoutModel {
     private(set) var restRemaining: TimeInterval = 0
     private(set) var movementCue: MovementDetector.Cue?
     private(set) var heartRate: Double?
+    private(set) var activeEnergy: Double?
+    private(set) var heartRateAlertLimit: Int?
+    private(set) var heartRateAlertActive = false
     private(set) var connection = WatchLink.connecting
     private(set) var summary: WorkoutSummary?
     private(set) var saveNeedsRetry = false
@@ -78,7 +81,9 @@ final class WatchWorkoutModel {
     private var detector: MovementDetector?
     @ObservationIgnored private var analyzer: MovementAnalyzer?
     private var useHealth = false
-    private var receivedHeartRate = WorkoutHealthService.Metrics()
+    private var receivedMetrics = WorkoutHealthService.Metrics()
+    @ObservationIgnored private var heartRateAlert = WorkoutHeartRateAlert()
+    private static let heartRateAlertLimitKey = "trainingHeartRateAlertLimit"
     private var archive: WorkoutArchive?
     private var routineNotice: String?
     private var routineLibrary: RoutineLibrary?
@@ -103,15 +108,14 @@ final class WatchWorkoutModel {
     static let shared = WatchWorkoutModel()
 
     init() {
+        let storedLimit = UserDefaults.standard.integer(forKey: Self.heartRateAlertLimitKey)
+        heartRateAlertLimit = WorkoutHeartRateAlert.acceptsLimit(storedLimit) ? storedLimit : nil
         loadArchive()
         loadRoutines()
         transport.onLink = { [weak self] in self?.linkChanged() }
         transport.onRoutineCatalog = { [weak self] catalog in self?.receiveRoutines(catalog) }
         transport.onReceipt = { [weak self] id in self?.recordReceipt(id) }
-        health.onMetrics = { [weak self] metrics in
-            self?.receivedHeartRate = metrics
-            self?.heartRate = metrics.heartRate
-        }
+        health.onMetrics = { [weak self] metrics in self?.updateHealthMetrics(metrics) }
         health.onState = { [weak self] state, previous in self?.healthStateChanged(state, from: previous) }
         health.onFinish = { [weak self] metrics, error in self?.complete(with: metrics, error: error) }
         health.onFailure = { [weak self] error in self?.healthFailed(error) }
@@ -138,6 +142,18 @@ final class WatchWorkoutModel {
     var load: WorkoutLoad? { run?.load }
     var status: WorkoutStatus? { run?.status }
     var countsWithMotion: Bool { run?.countsWithMotion ?? exercise.usesMotion }
+
+    func setHeartRateAlertLimit(_ limit: Int?) {
+        guard screen == .home else { return }
+        if let limit {
+            guard WorkoutHeartRateAlert.acceptsLimit(limit) else { return }
+            UserDefaults.standard.set(limit, forKey: Self.heartRateAlertLimitKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.heartRateAlertLimitKey)
+        }
+        heartRateAlertLimit = limit
+        resetHeartRateAlert()
+    }
 
     func lastLoadedSet(for exercise: Exercise, basis: WorkoutLoad.Basis? = nil) -> RecordedWorkoutSet? {
         archive?.lastLoadedSet(for: exercise, basis: basis)
@@ -322,6 +338,7 @@ final class WatchWorkoutModel {
     }
 
     private func resumeTracking() {
+        resetHeartRateAlert()
         run?.resume(at: uptime)
         if recoveredWorkout {
             recoveredWorkout = false
@@ -376,7 +393,7 @@ final class WatchWorkoutModel {
     func finish() {
         guard !busy, beginFinish(interrupted: false) else { return }
         if useHealth, let end = run?.endedAt { health.stop(at: end) }
-        else { complete(with: receivedHeartRate, error: nil) }
+        else { complete(with: receivedMetrics, error: nil) }
     }
 
     func retrySave() {
@@ -454,7 +471,7 @@ final class WatchWorkoutModel {
             useHealth = recovery == .attached
             if status == .finishing {
                 if useHealth, let end = run?.endedAt { health.stop(at: end) }
-                else { complete(with: receivedHeartRate, error: nil) }
+                else { complete(with: receivedMetrics, error: nil) }
             } else if useHealth && health.hasStopped {
                 if beginFinish(interrupted: true), let end = run?.endedAt { health.stop(at: end) }
             } else {
@@ -541,7 +558,9 @@ final class WatchWorkoutModel {
         restRemaining = 0
         analyzer = nil
         heartRate = nil
-        receivedHeartRate = .init()
+        activeEnergy = nil
+        receivedMetrics = .init()
+        resetHeartRateAlert()
         summary = nil
         saveNeedsRetry = false
         lastPublished = 0
@@ -633,6 +652,7 @@ final class WatchWorkoutModel {
 
     private func setPaused() {
         run?.pause(at: uptime)
+        resetHeartRateAlert()
         stopCapture()
         detector = nil
         analyzer?.discardCandidate()
@@ -658,13 +678,14 @@ final class WatchWorkoutModel {
     private func healthFailed(_ error: Error) {
         workoutNotice = error.localizedDescription
         guard beginFinish(interrupted: true) else { return }
-        complete(with: receivedHeartRate, error: error)
+        complete(with: receivedMetrics, error: error)
     }
 
     @discardableResult
     private func beginFinish(interrupted: Bool) -> Bool {
         guard status == .running || status == .paused else { return false }
         run?.finish(at: .now, uptime: uptime, interrupted: interrupted)
+        resetHeartRateAlert()
         persistCheckpoint()
         stopCapture()
         screen = .live
@@ -697,10 +718,35 @@ final class WatchWorkoutModel {
                     persistCheckpoint()
                 }
                 if restEnded, !simulated { WKInterfaceDevice.current().play(.notification) }
+                refreshHeartRate(at: .now)
                 updateTimers()
                 publish(force: restEnded)
             }
         }
+    }
+
+    private func updateHealthMetrics(_ metrics: WorkoutHealthService.Metrics) {
+        receivedMetrics = metrics
+        activeEnergy = metrics.activeEnergy
+        let now = Date()
+        if status == .running, let limit = heartRateAlertLimit, let bpm = metrics.heartRate,
+           let measuredAt = metrics.heartRateMeasuredAt {
+            heartRateAlert.ingest(bpm, measuredAt: measuredAt, at: now, limit: limit)
+        }
+        refreshHeartRate(at: now)
+    }
+
+    private func refreshHeartRate(at now: Date) {
+        let isFresh = receivedMetrics.heartRateMeasuredAt.map { WorkoutHeartRateAlert.isFresh($0, at: now) } ?? false
+        let current = isFresh ? receivedMetrics.heartRate : nil
+        if heartRate != current { heartRate = current }
+        heartRateAlert.expire(at: now)
+        if heartRateAlertActive != heartRateAlert.isActive { heartRateAlertActive = heartRateAlert.isActive }
+    }
+
+    private func resetHeartRateAlert() {
+        heartRateAlert.reset(at: .now)
+        heartRateAlertActive = false
     }
 
     private func updateTimers() {
@@ -717,7 +763,7 @@ final class WatchWorkoutModel {
                 persistCheckpoint()
                 if reservedSequence != 0 && run.sequence >= reservedSequence { return }
             }
-            if let snapshot = run?.snapshot(at: .now, uptime: uptime, heartRate: heartRate) {
+            if let snapshot = run?.snapshot(at: .now, uptime: uptime, heartRate: heartRate, activeEnergy: activeEnergy) {
                 lastPublished = uptime
                 transport.publish(snapshot)
             }

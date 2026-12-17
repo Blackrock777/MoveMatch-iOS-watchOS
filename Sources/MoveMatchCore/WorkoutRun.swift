@@ -215,7 +215,9 @@ public struct WorkoutRun: Codable, Sendable {
         )
     }
 
-    public mutating func snapshot(at date: Date, uptime: TimeInterval, heartRate: Double?) -> WorkoutSnapshot {
+    public mutating func snapshot(
+        at date: Date, uptime: TimeInterval, heartRate: Double?, activeEnergy: Double? = nil
+    ) -> WorkoutSnapshot {
         sequence += 1
         let rest = remainingRest(at: uptime)
         let deadline = restDeadline == nil ? nil : rest.map { date.addingTimeInterval($0) }
@@ -224,7 +226,7 @@ public struct WorkoutRun: Codable, Sendable {
             targetReps: targetReps, reps: reps, heartRate: heartRate, elapsed: elapsed(at: uptime), state: status,
             setProgress: .init(position: setPosition, totalSets: setCount, phase: phase,
                                remainingRest: rest, restEndsAt: deadline),
-            routineName: routineName, load: load
+            routineName: routineName, load: load, activeEnergy: activeEnergy
         )
     }
 

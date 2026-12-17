@@ -45,11 +45,78 @@ final class WorkoutTests: XCTestCase {
         var run = WorkoutRun(startedAt: start, uptime: 1, targetReps: 10)
         let snapshot = run.snapshot(at: start, uptime: 2, heartRate: nil)
         XCTAssertEqual(try roundTrip(snapshot), snapshot)
+        XCTAssertNil(snapshot.activeEnergy)
         run.finish(at: start.addingTimeInterval(8), uptime: 8)
         let summary = try XCTUnwrap(run.complete(averageHeartRate: nil, activeEnergy: 4.5))
         XCTAssertEqual(try roundTrip(summary), summary)
         XCTAssertEqual(summary.completion, .belowGoal)
         XCTAssertNil(summary.averageHeartRate)
+    }
+
+    func testLiveAndFinishedEnergyAreWorkoutTotalsFromHealthKit() throws {
+        var run = WorkoutRun(startedAt: start, uptime: 0, targetReps: 10)
+        let live = run.snapshot(at: start.addingTimeInterval(10), uptime: 10, heartRate: nil, activeEnergy: 2.5)
+        XCTAssertEqual(live.activeEnergy, 2.5)
+        XCTAssertEqual(try roundTrip(live), live)
+        run.finish(at: start.addingTimeInterval(20), uptime: 20)
+        let summary = try XCTUnwrap(run.complete(averageHeartRate: nil, activeEnergy: 4.5))
+        XCTAssertEqual(summary.terminalSnapshot.activeEnergy, 4.5)
+    }
+
+    func testHeartRateAlertRequiresSustainedHighReadingsAndRearmsBelowLimit() {
+        var alert = WorkoutHeartRateAlert()
+        func read(_ bpm: Double, at offset: TimeInterval) {
+            let date = start.addingTimeInterval(offset)
+            alert.ingest(bpm, measuredAt: date, at: date, limit: 150)
+        }
+        read(157, at: 0)
+        read(158, at: 4)
+        XCTAssertFalse(alert.isActive)
+        read(156, at: 8)
+        XCTAssertTrue(alert.isActive)
+        read(148, at: 12)
+        XCTAssertTrue(alert.isActive, "Slight changes near the limit should not retrigger the alert.")
+        read(145, at: 16)
+        XCTAssertFalse(alert.isActive)
+        read(155, at: 20)
+        XCTAssertFalse(alert.isActive)
+        read(156, at: 28)
+        XCTAssertTrue(alert.isActive)
+    }
+
+    func testHeartRateAlertIgnoresRepeatedOutOfOrderAndInvalidReadings() {
+        var alert = WorkoutHeartRateAlert()
+        alert.ingest(157, measuredAt: start, at: start, limit: 150)
+        let later = start.addingTimeInterval(8)
+        alert.ingest(157, measuredAt: start, at: later, limit: 150)
+        alert.ingest(157, measuredAt: start.addingTimeInterval(-1), at: later, limit: 150)
+        alert.ingest(.infinity, measuredAt: later, at: later, limit: 150)
+        alert.ingest(160, measuredAt: later.addingTimeInterval(1), at: later, limit: 150)
+        XCTAssertFalse(alert.isActive)
+        alert.ingest(150, measuredAt: later, at: later, limit: 150)
+        let next = start.addingTimeInterval(12)
+        alert.ingest(157, measuredAt: next, at: next, limit: 150)
+        XCTAssertFalse(alert.isActive, "A reading back at the limit breaks the high sequence.")
+    }
+
+    func testHeartRateAlertClearsWhenReadingsStopAndRejectsPrePauseSamples() {
+        var alert = WorkoutHeartRateAlert()
+        let high = start.addingTimeInterval(8)
+        let stale = start.addingTimeInterval(29)
+        alert.ingest(157, measuredAt: start, at: start, limit: 150)
+        alert.ingest(157, measuredAt: high, at: high, limit: 150)
+        XCTAssertTrue(alert.isActive)
+        alert.expire(at: stale)
+        XCTAssertFalse(alert.isActive)
+        alert.ingest(157, measuredAt: high, at: stale, limit: 150)
+        alert.ingest(157, measuredAt: stale, at: stale, limit: 150)
+        XCTAssertFalse(alert.isActive)
+        let resume = stale.addingTimeInterval(5)
+        alert.reset(at: resume)
+        alert.ingest(157, measuredAt: stale, at: resume, limit: 150)
+        let fresh = stale.addingTimeInterval(8)
+        alert.ingest(157, measuredAt: fresh, at: fresh, limit: 150)
+        XCTAssertFalse(alert.isActive)
     }
 
     func testDelayedMessagesCannotReplaceNewerStateOrReopenCompletedWorkout() throws {

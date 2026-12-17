@@ -8,6 +8,7 @@ struct WatchWorkoutView: View {
     @State private var confirmFinish = false
     @State private var showGuide = false
     @State private var editLoad = false
+    @State private var editHeartRateAlert = false
     #if DEBUG
     @State private var showDiagnostics = false
     #endif
@@ -38,6 +39,16 @@ struct WatchWorkoutView: View {
             .frame(maxWidth: .infinity)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.bottom, 8)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if model.heartRateAlertActive, let limit = model.heartRateAlertLimit {
+                heartRateWarning(limit: limit)
+            }
+        }
+        .onChange(of: model.heartRateAlertActive) { _, active in
+            if active {
+                AccessibilityNotification.Announcement("Heart rate above your alert limit. Pause Workout is available.").post()
+            }
         }
         .navigationTitle(model.screen == .live ? "Workout" : "MoveMatch")
         .navigationBarTitleDisplayMode(.inline)
@@ -100,6 +111,9 @@ struct WatchWorkoutView: View {
                 else { model.setLoad(load) }
             }
         }
+        .sheet(isPresented: $editHeartRateAlert) {
+            WatchHeartRateAlertEditor(limit: model.heartRateAlertLimit, onSave: model.setHeartRateAlertLimit)
+        }
         #if DEBUG
         .sheet(isPresented: $showDiagnostics) {
             WatchDiagnostics(model: model)
@@ -145,6 +159,21 @@ struct WatchWorkoutView: View {
             if model.busy { ProgressView("Preparing…") }
             Button("How to", systemImage: "book") { showGuide = true }
                 .disabled(model.busy)
+            Button {
+                editHeartRateAlert = true
+            } label: {
+                Label {
+                    VStack(alignment: .leading) {
+                        Text("Heart Rate Alert")
+                        Text(model.heartRateAlertLimit.map { "\($0) bpm" } ?? "Off")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                } icon: {
+                    Image(systemName: "heart.circle")
+                }
+            }
+            .disabled(model.busy)
             if model.exercise.usesMotion || model.selectedRoutine?.blocks.contains(where: { $0.exercise.usesMotion }) == true {
                 Toggle("Motion Insights", isOn: $model.includeMotionInsights)
                     .font(.footnote)
@@ -352,7 +381,24 @@ struct WatchWorkoutView: View {
         Group {
             WorkoutMetric(title: "Time", value: WorkoutDisplay.duration(model.elapsed), symbol: "timer")
             WorkoutMetric(title: "Heart rate", value: WorkoutDisplay.heartRate(model.heartRate), symbol: "heart.fill", sensitive: true)
+            WorkoutMetric(title: "Active calories", value: WorkoutDisplay.energy(model.activeEnergy), symbol: "flame", sensitive: true)
         }
+    }
+
+    private func heartRateWarning(limit: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("Heart rate above your limit", systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.orange)
+            Text("\(WorkoutDisplay.heartRate(model.heartRate)) · Limit \(limit) bpm")
+                .font(.caption)
+                .privacySensitive()
+            Button("Pause Workout", systemImage: "pause.fill") { model.pause() }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 6)
     }
 
     @ViewBuilder
@@ -370,7 +416,7 @@ struct WatchWorkoutView: View {
             }
             WorkoutMetric(title: "Duration", value: WorkoutDisplay.duration(result.duration), symbol: "timer")
             WorkoutMetric(title: "Avg. heart rate", value: WorkoutDisplay.heartRate(result.averageHeartRate), symbol: "heart.fill", sensitive: true)
-            WorkoutMetric(title: "Active energy", value: WorkoutDisplay.energy(result.activeEnergy), symbol: "flame", sensitive: true)
+            WorkoutMetric(title: "Active calories", value: WorkoutDisplay.energy(result.activeEnergy), symbol: "flame", sensitive: true)
             if result.recordedSets.contains(where: { $0.movementAnalysis != nil }) {
                 Text(model.simulated ? "Synthetic motion insights" : "Experimental motion insights in iPhone history")
                     .font(.footnote)
@@ -392,6 +438,53 @@ struct WatchWorkoutView: View {
         Label("Synthetic Motion", systemImage: "play.rectangle")
             .font(.footnote.bold())
             .foregroundStyle(.yellow)
+    }
+}
+
+private struct WatchHeartRateAlertEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var input: String
+    let limit: Int?
+    let onSave: (Int?) -> Void
+
+    init(limit: Int?, onSave: @escaping (Int?) -> Void) {
+        self.limit = limit
+        self.onSave = onSave
+        _input = State(initialValue: limit.map(String.init) ?? "")
+    }
+
+    private var validLimit: Int? {
+        guard let value = Int(input.trimmingCharacters(in: .whitespacesAndNewlines)),
+              WorkoutHeartRateAlert.acceptsLimit(value) else { return nil }
+        return value
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Limit (bpm)", text: $input)
+                Text("Choose your own training limit. A reminder appears when recent Watch readings stay above it.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                if limit != nil {
+                    Button("Turn Off", role: .destructive) {
+                        onSave(nil)
+                        dismiss()
+                    }
+                }
+            }
+            .navigationTitle("Heart Rate Alert")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        guard let validLimit else { return }
+                        onSave(validLimit)
+                        dismiss()
+                    }
+                    .disabled(validLimit == nil)
+                }
+            }
+        }
     }
 }
 

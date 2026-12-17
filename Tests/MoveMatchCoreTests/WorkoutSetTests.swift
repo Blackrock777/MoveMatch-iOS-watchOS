@@ -19,7 +19,9 @@ final class WorkoutSetTests: XCTestCase {
         {"id":"\(id)","exercise":"bicepCurl","startedAt":10,"updatedAt":20,"elapsed":10,
          "sequence":2,"targetReps":10,"reps":1,"state":"running"}
         """.utf8)
-        XCTAssertNil(try JSONDecoder().decode(WorkoutSnapshot.self, from: snapshot).setProgress)
+        let legacySnapshot = try JSONDecoder().decode(WorkoutSnapshot.self, from: snapshot)
+        XCTAssertNil(legacySnapshot.setProgress)
+        XCTAssertNil(legacySnapshot.activeEnergy)
     }
 
     func testSetDetailsAndProgressRoundTrip() throws {
