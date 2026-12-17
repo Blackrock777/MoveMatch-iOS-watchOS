@@ -387,7 +387,7 @@ struct WatchWorkoutView: View {
 
     private func heartRateWarning(limit: Int) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("Heart rate above your limit", systemImage: "exclamationmark.triangle.fill")
+            Label("Heart rate alert", systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.orange)
             Text("\(WorkoutDisplay.heartRate(model.heartRate)) · Limit \(limit) bpm")
@@ -463,7 +463,7 @@ private struct WatchHeartRateAlertEditor: View {
         NavigationStack {
             Form {
                 TextField("Limit (bpm)", text: $input)
-                Text("Choose your own training limit. A reminder appears when recent Watch readings stay above it.")
+                Text("Choose a training limit in bpm. The reminder appears when Watch readings stay above it. It can’t tell you if it’s safe to continue.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 if limit != nil {
