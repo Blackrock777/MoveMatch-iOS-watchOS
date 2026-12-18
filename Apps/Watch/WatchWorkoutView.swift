@@ -54,6 +54,9 @@ struct WatchWorkoutView: View {
                 heartRateWarning(limit: limit)
             }
         }
+        .sensoryFeedback(.warning, trigger: model.heartRateAlertActive) { wasActive, isActive in
+            !wasActive && isActive
+        }
         .onChange(of: model.heartRateAlertActive) { _, active in
             if active {
                 AccessibilityNotification.Announcement("Heart rate above your alert limit. Pause Workout is available.").post()
