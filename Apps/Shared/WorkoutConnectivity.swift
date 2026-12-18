@@ -31,13 +31,20 @@ final class WorkoutConnectivity: NSObject {
         static let snapshot = "snapshot.v1"
         static let workout = "workout.v1"
         static let receipt = "receipt.v1"
+        static let correction = "workout.correction.v1"
+        static let correctionReceipt = "workout.correction.receipt.v1"
         static let routineCatalog = "routines.v1"
         static let routineReceipt = "routines.receipt.v1"
     }
 
+    private struct CorrectionReceipt: Codable, Sendable {
+        let id: UUID
+        let revision: Int
+    }
+
     private let session: WCSession? = WCSession.isSupported() ? .default : nil
     private let logger = Logger(subsystem: "MoveMatch", category: "Connectivity")
-    private var recentAttempts: [UUID: TimeInterval] = [:]
+    private var recentAttempts: [UUID: (revision: Int?, uptime: TimeInterval)] = [:]
     private var lastContext: WorkoutSnapshot?
     private var lastContextTime: TimeInterval = 0
     private var started = false
@@ -46,6 +53,8 @@ final class WorkoutConnectivity: NSObject {
     var onSnapshot: ((WorkoutSnapshot) -> Void)?
     var onWorkout: ((WorkoutSummary) -> Void)?
     var onReceipt: ((UUID) -> Void)?
+    var onCorrection: ((WorkoutSummary) -> Void)?
+    var onCorrectionReceipt: ((UUID, Int) -> Void)?
     var onRoutineCatalog: ((RoutineCatalog) -> Void)?
     var onRoutineReceipt: ((Date) -> Void)?
 
@@ -140,14 +149,18 @@ final class WorkoutConnectivity: NSObject {
         guard let session, session.activationState == .activated,
               link == .reachable || link == .offline else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if let last = recentAttempts[workout.id], now - last < 45 { return }
+        let revision = workout.correctionRevision
+        let key = revision == nil ? Key.workout : Key.correction
+        if let last = recentAttempts[workout.id], last.revision == revision, now - last.uptime < 45 { return }
         let alreadyQueued = session.outstandingUserInfoTransfers.contains {
-            ($0.userInfo[Key.workout] as? Data)
-                .flatMap { try? JSONDecoder().decode(WorkoutSummary.self, from: $0) }?.id == workout.id
+            // Each revision must be eligible even while another revision is in transit.
+            guard let data = $0.userInfo[key] as? Data,
+                  let previous = try? JSONDecoder().decode(WorkoutSummary.self, from: data) else { return false }
+            return previous.id == workout.id && previous.correctionRevision == revision
         }
         guard !alreadyQueued, let data = try? JSONEncoder().encode(workout) else { return }
-        recentAttempts[workout.id] = now
-        session.transferUserInfo([Key.workout: data])
+        recentAttempts[workout.id] = (revision, now)
+        session.transferUserInfo([key: data])
     }
 
     func acknowledge(_ id: UUID) {
@@ -156,6 +169,17 @@ final class WorkoutConnectivity: NSObject {
             ($0.userInfo[Key.receipt] as? String) == id.uuidString
         }) else { return }
         session.transferUserInfo([Key.receipt: id.uuidString])
+    }
+
+    func acknowledgeCorrection(_ id: UUID, revision: Int) {
+        guard let session, session.activationState == .activated,
+              let data = try? JSONEncoder().encode(CorrectionReceipt(id: id, revision: revision)),
+              !session.outstandingUserInfoTransfers.contains(where: {
+                  guard let data = $0.userInfo[Key.correctionReceipt] as? Data,
+                        let receipt = try? JSONDecoder().decode(CorrectionReceipt.self, from: data) else { return false }
+                  return receipt.id == id && receipt.revision == revision
+              }) else { return }
+        session.transferUserInfo([Key.correctionReceipt: data])
     }
 
     #if os(watchOS)
@@ -179,21 +203,32 @@ final class WorkoutConnectivity: NSObject {
             .flatMap { try? JSONDecoder().decode(WorkoutSummary.self, from: $0) }
         let routineReceipt = (payload[Key.routineReceipt] as? Data)
             .flatMap { try? JSONDecoder().decode(Date.self, from: $0) }
+        let correctionReceipt = (payload[Key.correctionReceipt] as? Data)
+            .flatMap { try? JSONDecoder().decode(CorrectionReceipt.self, from: $0) }
         DispatchQueue.main.async { [weak self] in
             if let snapshot { self?.onSnapshot?(snapshot) }
             if let workout { self?.onWorkout?(workout) }
             if let routineReceipt { self?.onRoutineReceipt?(routineReceipt) }
+            if let correctionReceipt {
+                if self?.recentAttempts[correctionReceipt.id]?.revision == correctionReceipt.revision {
+                    self?.recentAttempts[correctionReceipt.id] = nil
+                }
+                self?.onCorrectionReceipt?(correctionReceipt.id, correctionReceipt.revision)
+            }
         }
         #else
         let receipt = (payload[Key.receipt] as? String).flatMap(UUID.init(uuidString:))
         let catalog = (payload[Key.routineCatalog] as? Data)
             .flatMap { try? JSONDecoder().decode(RoutineCatalog.self, from: $0) }
+        let correction = (payload[Key.correction] as? Data)
+            .flatMap { try? JSONDecoder().decode(WorkoutSummary.self, from: $0) }
         DispatchQueue.main.async { [weak self] in
             if let receipt {
                 self?.recentAttempts[receipt] = nil
                 self?.onReceipt?(receipt)
             }
             if let catalog { self?.onRoutineCatalog?(catalog) }
+            if let correction { self?.onCorrection?(correction) }
         }
         #endif
     }

@@ -49,6 +49,7 @@ final class LateralRaiseTests: XCTestCase {
             .init(exercise: .lateralRaise, reps: 1)
         ], routineName: "Upper Body")
         XCTAssertTrue(run.recordRep(at: 2))
+        XCTAssertTrue(run.finishSet(at: 2))
         run.beginNextSet()
         XCTAssertEqual(run.exercise, .lateralRaise)
         XCTAssertEqual(run.phase, .preparing)

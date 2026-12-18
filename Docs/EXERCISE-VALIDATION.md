@@ -18,7 +18,7 @@ Start with three independently counted repetitions. Hold each pose steady during
 
 ## Compare detections on hardware
 
-1. Put the Watch on the arm doing the movement. Use one set with a goal above the reference count so a target-triggered rest cannot cut off the trial. Calibrate with the same wrist orientation you plan to use for the set.
+1. Put the Watch on the arm doing the movement. Use one set and calibrate with the same wrist orientation you plan to use for the set.
 2. Have someone else tally 10 completed reps, or tally them independently while avoiding the on-screen count. Wait for the Watch to show the lift cue before the first rep. Aim for continuous movement at your usual pace. Finish and let the workout sync.
 3. On iPhone, open **History → workout → Set breakdown → Compare Rep Count**. Enter the hand tally. The comparison uses the uncorrected Watch detections. Earlier recorded sets lack that sensor field.
 4. Repeat for each applicable wrist at two comfortable tempos. In separate sessions, log partial movements and ordinary reaching as a reference count of zero. Record the watch model, exercise, pace, reference count, detected count and difference. Exact-count sets, absolute rep error and false counts during the zero-rep trials measure different failure modes.

@@ -2,16 +2,25 @@ import SwiftUI
 import MoveMatchCore
 
 struct WatchWorkoutView: View {
+    private enum LoadSlot: String, Identifiable {
+        case setup, current, next
+        var id: String { rawValue }
+    }
+
     @Bindable var model: WatchWorkoutModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var confirmFinish = false
     @State private var showGuide = false
-    @State private var editLoad = false
+    @State private var editLoad: LoadSlot?
     @State private var editHeartRateAlert = false
     #if DEBUG
     @State private var showDiagnostics = false
     #endif
+
+    private var showsSetAction: Bool {
+        model.screen == .live && model.status == .running && model.setPhase == .lifting && !model.heartRateAlertActive
+    }
 
     var body: some View {
         ScrollView {
@@ -53,7 +62,7 @@ struct WatchWorkoutView: View {
         .navigationTitle(model.screen == .live ? "Workout" : "MoveMatch")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if model.status == .running || model.status == .paused {
+            if model.status == .paused || (model.status == .running && (!showsSetAction || model.nextExercise != nil)) {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Finish Workout", systemImage: "stop.circle") { confirmFinish = true }
                         .labelStyle(.iconOnly)
@@ -102,13 +111,20 @@ struct WatchWorkoutView: View {
                 .padding()
             }
         }
-        .sheet(isPresented: $editLoad) {
-            let setup = model.screen == .home
-            let current = setup ? model.manualBlock.load : model.load
-            let previous = model.lastLoadedSet(for: model.exercise, basis: current?.basis)?.load
-            WatchLoadEditor(load: current, previous: previous) { load in
-                if setup { model.manualBlock.load = load }
-                else { model.setLoad(load) }
+        .sheet(item: $editLoad) { slot in
+            let current = switch slot {
+            case .setup: model.manualBlock.load
+            case .current: model.load
+            case .next: model.nextLoad
+            }
+            let exercise = slot == .next ? model.nextExercise ?? model.exercise : model.exercise
+            let previous = model.lastLoadedSet(for: exercise, basis: current?.basis)?.load
+            WatchLoadEditor(load: current, previous: previous, title: slot == .next ? "Next Set Weight" : "Weight") { load in
+                switch slot {
+                case .setup: model.manualBlock.load = load
+                case .current: model.setLoad(load)
+                case .next: model.setNextLoad(load)
+                }
             }
         }
         .sheet(isPresented: $editHeartRateAlert) {
@@ -203,7 +219,7 @@ struct WatchWorkoutView: View {
                 WatchValueControl(title: "Rest · seconds", value: $model.manualBlock.restSeconds,
                                   range: WorkoutBlock.restRange, step: 5)
             }
-            weightButton(model.manualBlock.load)
+            weightButton(model.manualBlock.load, slot: .setup)
         }
         .disabled(model.busy)
     }
@@ -254,10 +270,7 @@ struct WatchWorkoutView: View {
             if model.status != .finishing, model.setPhase == .resting || model.setPhase == .ready {
                 restPanel
             } else {
-                RepRing(count: model.reps, goal: model.activeGoal, lineWidth: 7)
-                    .frame(width: typeSize.isAccessibilitySize ? 154 : 124)
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity)
+                workoutCount
                 if model.countsWithMotion, model.status == .running,
                    model.reps == 0, let cue = model.movementCue {
                     Text(movementInstruction(cue)).font(.caption).foregroundStyle(.secondary)
@@ -271,12 +284,15 @@ struct WatchWorkoutView: View {
                             .buttonStyle(.borderedProminent)
                     }
                 }
-                if model.setCount > 1 {
-                    Text("Set \(model.setPosition) of \(model.setCount)").font(.caption)
+            }
+            if model.status == .running, model.countsWithMotion || model.setPhase != .lifting {
+                HStack(spacing: 12) {
+                    Button("Subtract one rep", systemImage: "minus.circle") { model.correctReps(by: -1) }
+                        .disabled(model.reps == 0)
+                    Button("Add one rep", systemImage: "plus.circle") { model.correctReps(by: 1) }
                 }
-                if model.reps >= model.activeGoal, model.status == .running {
-                    Label("Goal reached", systemImage: "checkmark.circle").font(.caption)
-                }
+                .labelStyle(.iconOnly)
+                .font(.headline)
             }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 12) { liveMetrics }
@@ -285,8 +301,10 @@ struct WatchWorkoutView: View {
             if model.status == .finishing {
                 ProgressView("Saving…")
             } else {
-                weightButton(model.load)
-                    .disabled(model.busy)
+                if model.setPhase == .lifting {
+                    weightButton(model.load, slot: .current)
+                        .disabled(model.busy)
+                }
                 if model.status == .paused {
                     Button("Resume", systemImage: "play.fill") { model.resume() }
                         .buttonStyle(.borderedProminent)
@@ -294,22 +312,43 @@ struct WatchWorkoutView: View {
                 } else {
                     Button("Pause", systemImage: "pause.fill") { model.pause() }
                 }
-                Button("Finish", systemImage: "stop.fill") { confirmFinish = true }
-                    .disabled(model.busy)
-                if model.status == .running, model.countsWithMotion || model.setPhase != .lifting {
-                    HStack(spacing: 12) {
-                        Button("Subtract one rep", systemImage: "minus.circle") { model.correctReps(by: -1) }
-                            .disabled(model.reps == 0)
-                        Button("Add one rep", systemImage: "plus.circle") { model.correctReps(by: 1) }
-                    }
-                    .labelStyle(.iconOnly)
-                    .font(.headline)
-                }
                 if model.countsWithMotion, model.setPhase == .lifting {
                     Button("Count Manually", systemImage: "hand.tap") { model.useManualCounting() }
                 }
             }
         }
+    }
+
+    private var workoutCount: some View {
+        let stack = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
+        return stack {
+            RepRing(count: model.reps, goal: model.activeGoal, lineWidth: 5)
+                .frame(width: typeSize.isAccessibilitySize ? 114 : 74)
+            if model.setCount > 1 || showsSetAction {
+                VStack(alignment: .center, spacing: 4) {
+                    if model.setCount > 1 {
+                        Text("Set \(model.setPosition) of \(model.setCount)")
+                            .font(.caption)
+                    }
+                    if showsSetAction { setAction }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var setAction: some View {
+        Group {
+            if model.nextExercise != nil {
+                Button("Done Set") { model.finishSet() }
+                    .disabled(model.reps == 0)
+            } else {
+                Button("Finish") { confirmFinish = true }
+                    .accessibilityLabel("Finish Workout")
+            }
+        }
+        .font(.footnote.weight(.semibold))
+        .buttonStyle(.borderedProminent)
     }
 
     private func movementInstruction(_ cue: MovementDetector.Cue) -> String {
@@ -336,9 +375,7 @@ struct WatchWorkoutView: View {
             if let next = model.nextExercise, let target = model.nextTargetReps {
                 Text("Next · \(next.name) · \(WorkoutDisplay.repetitions(target))")
                     .font(.caption.bold())
-                if let load = model.nextLoad {
-                    Text(WorkoutDisplay.load(load)).font(.caption)
-                }
+                weightButton(model.nextLoad, slot: .next).disabled(model.busy)
                 if let last = model.lastLoadedSet(for: next, basis: model.nextLoad?.basis), let load = last.load {
                     Text("Last workout · \(WorkoutDisplay.load(load)) × \(last.reps)")
                         .font(.caption2)
@@ -355,15 +392,19 @@ struct WatchWorkoutView: View {
                     Button("Begin Set \(model.setPosition + 1)", systemImage: "play.fill") { model.beginNextSet() }
                         .buttonStyle(.borderedProminent)
                 }
+                Button("Resume This Set", systemImage: "arrow.uturn.backward") { model.reopenSet() }
+                    .font(.footnote)
             }
         }
     }
 
-    private func weightButton(_ load: WorkoutLoad?) -> some View {
-        Button {
-            editLoad = true
+    private func weightButton(_ load: WorkoutLoad?, slot: LoadSlot) -> some View {
+        let label = slot == .next ? "Next Set Weight" : "Weight"
+        let title = load.map { "\(label) · \(WorkoutDisplay.load($0))" } ?? (slot == .next ? label : "Add Weight")
+        return Button {
+            editLoad = slot
         } label: {
-            Label(load.map { "Weight · \(WorkoutDisplay.load($0))" } ?? "Add Weight", systemImage: "scalemass")
+            Label(title, systemImage: "scalemass")
         }
     }
 
@@ -495,9 +536,12 @@ private struct WatchLoadEditor: View {
     private let previous: WorkoutLoad?
     private let onSave: (WorkoutLoad?) -> Void
 
-    init(load: WorkoutLoad?, previous: WorkoutLoad?, onSave: @escaping (WorkoutLoad?) -> Void) {
+    let title: String
+
+    init(load: WorkoutLoad?, previous: WorkoutLoad?, title: String, onSave: @escaping (WorkoutLoad?) -> Void) {
         existing = load
         self.previous = previous
+        self.title = title
         self.onSave = onSave
         _draft = State(initialValue: load ?? .init(amount: 0, unit: previous?.unit ?? .kilograms,
                                                  basis: previous?.basis ?? .total))
@@ -523,7 +567,7 @@ private struct WatchLoadEditor: View {
                     }
                 }
             }
-            .navigationTitle("Weight")
+            .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {

@@ -67,7 +67,7 @@ struct PhoneRootView: View {
                     Text("Latest saved workout").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                     if let newest = model.latest {
                         NavigationLink {
-                            WorkoutDetails(workout: newest)
+                            WorkoutDetails(initialWorkout: newest, model: model)
                         } label: {
                             WorkoutRow(workout: newest, showDisclosure: true)
                                 .foregroundStyle(.primary)
@@ -301,7 +301,7 @@ struct PhoneRootView: View {
                     .accessibilityValue(WorkoutDisplay.energy(activeEnergy))
             }
             if let completed = model.workouts.first(where: { $0.id == snapshot.id }) {
-                NavigationLink("View workout details") { WorkoutDetails(workout: completed) }
+                NavigationLink("View workout details") { WorkoutDetails(initialWorkout: completed, model: model) }
             } else {
                 Text("Waiting for the completed workout to sync.").foregroundStyle(.secondary)
             }
@@ -327,7 +327,7 @@ struct PhoneRootView: View {
                 Section("Workouts") {
                     ForEach(model.workouts) { workout in
                         NavigationLink {
-                            WorkoutDetails(workout: workout)
+                            WorkoutDetails(initialWorkout: workout, model: model)
                         } label: {
                             WorkoutRow(workout: workout)
                         }
@@ -382,7 +382,13 @@ private struct WorkoutRow: View {
 }
 
 private struct WorkoutDetails: View {
-    let workout: WorkoutSummary
+    let initialWorkout: WorkoutSummary
+    let model: PhoneWorkoutModel
+    @State private var editingSet: RecordedWorkoutSet?
+
+    private var workout: WorkoutSummary {
+        model.workouts.first(where: { $0.id == initialWorkout.id }) ?? initialWorkout
+    }
 
     var body: some View {
         List {
@@ -391,6 +397,11 @@ private struct WorkoutDetails: View {
                     .font(.headline)
                 LabeledContent("Started", value: workout.startedAt.formatted(date: .abbreviated, time: .shortened))
                 LabeledContent("Ended", value: workout.endedAt.formatted(date: .abbreviated, time: .shortened))
+                if model.correctionIsPending(for: workout.id) {
+                    Label("Correction saved · Watch sync pending", systemImage: "applewatch")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             Section("Metrics") {
                 LabeledContent("Repetitions", value: "\(workout.reps) of \(workout.targetReps)")
@@ -406,16 +417,28 @@ private struct WorkoutDetails: View {
             }
             Section("Set breakdown") {
                 ForEach(workout.recordedSets) { set in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Set \(set.position) · \(set.exercise.selectionTitle)").font(.headline)
-                        Text("\(set.reps) of \(WorkoutDisplay.repetitions(set.targetReps))").foregroundStyle(.secondary)
-                        if let load = set.load {
-                            Label(WorkoutDisplay.load(load), systemImage: "scalemass")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                    Button {
+                        editingSet = set
+                    } label: {
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Set \(set.position) · \(set.exercise.selectionTitle)").font(.headline)
+                                Text("\(set.reps) of \(WorkoutDisplay.repetitions(set.targetReps))").foregroundStyle(.secondary)
+                                if let load = set.load {
+                                    Label(WorkoutDisplay.load(load), systemImage: "scalemass")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer(minLength: 12)
+                            Image(systemName: "pencil")
+                                .foregroundStyle(Color.accentColor)
+                                .accessibilityHidden(true)
                         }
+                        .foregroundStyle(.primary)
                     }
                     .accessibilityElement(children: .combine)
+                    .accessibilityHint("Edit repetitions and weight")
                     if let sensorReps = set.sensorReps {
                         RepCountCheck(sensorReps: sensorReps)
                     }
@@ -425,8 +448,87 @@ private struct WorkoutDetails: View {
                 }
             }
         }
+        .sheet(item: $editingSet) { set in
+            HistorySetEditor(set: set) { reps, load in
+                model.correctSet(workoutID: initialWorkout.id, position: set.position, reps: reps, load: load)
+            }
+        }
         .navigationTitle(workout.displayName)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct HistorySetEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let set: RecordedWorkoutSet
+    let save: (Int, WorkoutLoad?) -> Bool
+    @State private var enteredReps: String
+    @State private var recordsWeight: Bool
+    @State private var enteredWeight: String
+    @State private var unit: WorkoutLoad.Unit
+    @State private var basis: WorkoutLoad.Basis
+    @State private var saveFailed = false
+
+    init(set: RecordedWorkoutSet, save: @escaping (Int, WorkoutLoad?) -> Bool) {
+        self.set = set
+        self.save = save
+        _enteredReps = State(initialValue: String(set.reps))
+        _recordsWeight = State(initialValue: set.load != nil)
+        _enteredWeight = State(initialValue: set.load?.amount.formatted(.number.grouping(.never)) ?? "")
+        _unit = State(initialValue: set.load?.unit ?? .kilograms)
+        _basis = State(initialValue: set.load?.basis ?? .total)
+    }
+
+    private var reps: Int? {
+        guard let count = Int(enteredReps), set.acceptsCorrectedReps(count) else { return nil }
+        return count
+    }
+
+    private var load: WorkoutLoad? {
+        guard recordsWeight, let amount = try? FloatingPointFormatStyle<Double>.number.parseStrategy.parse(enteredWeight) else {
+            return nil
+        }
+        return .init(amount: amount, unit: unit, basis: basis)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(set.exercise.name) {
+                    TextField("Repetitions", text: $enteredReps)
+                        .keyboardType(.numberPad)
+                    Toggle("Record weight", isOn: $recordsWeight)
+                    if recordsWeight {
+                        TextField("Weight", text: $enteredWeight)
+                            .keyboardType(.decimalPad)
+                        Picker("Unit", selection: $unit) {
+                            ForEach(WorkoutLoad.Unit.allCases, id: \.self) { Text($0.symbol).tag($0) }
+                        }
+                        Picker("Load", selection: $basis) {
+                            ForEach(WorkoutLoad.Basis.allCases, id: \.self) { Text(WorkoutDisplay.loadBasis($0)).tag($0) }
+                        }
+                    }
+                }
+                if saveFailed {
+                    Text("Couldn’t save this correction. Try again.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Edit Set \(set.position)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        guard let reps else { return }
+                        if save(reps, load) { dismiss() }
+                        else { saveFailed = true }
+                    }
+                    .disabled(reps == nil || (recordsWeight && load?.isValid != true)
+                              || (reps == set.reps && load == set.load))
+                }
+            }
+        }
     }
 }
 

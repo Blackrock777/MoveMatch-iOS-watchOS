@@ -2,6 +2,10 @@ import Foundation
 
 /// The Watch owns the workout. Uptime drives both timers independently of wall-clock changes.
 public struct WorkoutRun: Codable, Sendable {
+    private enum NextLoadOverride: Codable, Sendable {
+        case weight(WorkoutLoad), cleared
+    }
+
     public let id: UUID
     public let startedAt: Date
     public let routineName: String?
@@ -13,6 +17,7 @@ public struct WorkoutRun: Codable, Sendable {
     public private(set) var endedAt: Date?
     public private(set) var countsWithMotion: Bool
     public private(set) var load: WorkoutLoad?
+    private var nextLoadOverride: NextLoadOverride?
     private var setIndex = 0
     private var pastSets: [RecordedWorkoutSet] = []
     private var sensorReps = 0
@@ -34,6 +39,11 @@ public struct WorkoutRun: Codable, Sendable {
     public var nextTargetReps: Int? { isFinalSet ? nil : plan[setIndex + 1].reps }
     public var nextLoad: WorkoutLoad? {
         guard !isFinalSet else { return nil }
+        switch nextLoadOverride {
+        case .weight(let load): return load
+        case .cleared: return nil
+        case nil: break
+        }
         let next = plan[setIndex + 1]
         if next.exercise == exercise, next.load == plan[setIndex].load { return load }
         return next.load
@@ -83,32 +93,36 @@ public struct WorkoutRun: Codable, Sendable {
     }
 
     /// True only on the first goal crossing in each set, for haptic feedback.
-    public mutating func recordRep(at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+    public mutating func recordRep(at _: TimeInterval = 0) -> Bool {
         guard status == .running, phase == .lifting, countsWithMotion else { return false }
         sensorReps += 1
-        return adjustReps(by: 1, at: uptime)
+        return adjustReps(by: 1)
     }
 
     @discardableResult
-    public mutating func adjustReps(by change: Int, at uptime: TimeInterval) -> Bool {
+    public mutating func adjustReps(by change: Int, at _: TimeInterval = 0) -> Bool {
         guard status == .running, phase != .preparing, change == 1 || change == -1 else { return false }
         reps = max(0, reps + change)
-        if reps < targetReps {
-            if phase == .resting || phase == .ready {
-                clearRest()
-                phase = .lifting
-            }
-            return false
-        }
-
-        if phase == .lifting, !isFinalSet {
-            let duration = plan[setIndex].restSeconds
-            phase = duration == 0 ? .ready : .resting
-            if duration > 0 { restDeadline = uptime + Double(duration) }
-        }
-        let shouldCelebrate = !celebratedGoal
+        guard phase == .lifting, reps >= targetReps, !celebratedGoal else { return false }
         celebratedGoal = true
-        return shouldCelebrate
+        return true
+    }
+
+    @discardableResult
+    public mutating func finishSet(at uptime: TimeInterval) -> Bool {
+        guard status == .running, phase == .lifting, !isFinalSet, reps > 0 else { return false }
+        let duration = plan[setIndex].restSeconds
+        phase = duration == 0 ? .ready : .resting
+        if duration > 0 { restDeadline = uptime + Double(duration) }
+        return true
+    }
+
+    @discardableResult
+    public mutating func reopenSet() -> Bool {
+        guard status == .running, phase == .resting || phase == .ready else { return false }
+        clearRest()
+        phase = .lifting
+        return true
     }
 
     /// Returns true once when a natural countdown expiry makes the next set ready.
@@ -134,6 +148,7 @@ public struct WorkoutRun: Codable, Sendable {
         guard status == .running, phase == .ready, let nextExercise else { return }
         pastSets.append(currentSet)
         load = nextLoad
+        nextLoadOverride = nil
         let changingExercise = exercise != nextExercise
         if changingExercise { countsWithMotion = nextExercise.usesMotion }
         phase = changingExercise && countsWithMotion ? .preparing : .lifting
@@ -145,9 +160,15 @@ public struct WorkoutRun: Codable, Sendable {
     }
 
     public mutating func setLoad(_ load: WorkoutLoad?) {
-        guard status == .running || status == .paused, phase != .preparing,
+        guard status == .running || status == .paused, phase == .lifting,
               load?.isValid ?? true else { return }
         self.load = load
+    }
+
+    public mutating func setNextLoad(_ load: WorkoutLoad?) {
+        guard status == .running || status == .paused, !isFinalSet,
+              phase == .resting || phase == .ready, load?.isValid ?? true else { return }
+        nextLoadOverride = load.map(NextLoadOverride.weight) ?? .cleared
     }
 
     public mutating func updateMovementAnalysis(_ result: MovementAnalysisSummary?) {

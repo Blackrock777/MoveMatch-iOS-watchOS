@@ -91,6 +91,8 @@ public struct RecordedWorkoutSet: Codable, Equatable, Identifiable, Sendable {
     public var id: Int { position }
     public var reachedGoal: Bool { reps >= targetReps }
 
+    public func acceptsCorrectedReps(_ count: Int) -> Bool { (0...max(reps, 999)).contains(count) }
+
     public init(position: Int, exercise: Exercise, targetReps: Int, reps: Int,
                 movementAnalysis: MovementAnalysisSummary? = nil, sensorReps: Int? = nil, load: WorkoutLoad? = nil) {
         self.position = position

@@ -54,6 +54,7 @@ extension WorkoutSetTests {
         let store = WorkoutCheckpointStore(file: directory.appendingPathComponent("active.json"))
         var run = WorkoutRun(startedAt: start, uptime: 80, blocks: [.init(sets: 2, reps: 1)])
         XCTAssertTrue(run.recordRep(at: 100))
+        XCTAssertTrue(run.finishSet(at: 100))
         let poses = WorkoutPoses(bottom: .init(1, 0, 0), top: .init(0, 1, 0))
         try store.save(.init(run: run, poses: poses, uptime: 110))
         let previousUpdate = run.snapshot(at: start, uptime: 111, heartRate: nil)
@@ -123,9 +124,11 @@ extension WorkoutSetTests {
         run.setLoad(.init(amount: -.infinity, unit: .kilograms))
         XCTAssertEqual(run.nextLoad, changed)
         XCTAssertTrue(run.recordRep(at: 1))
+        XCTAssertTrue(run.finishSet(at: 1))
         run.beginNextSet()
         XCTAssertEqual(run.load, changed)
         XCTAssertTrue(run.recordRep(at: 2))
+        XCTAssertTrue(run.finishSet(at: 2))
         run.beginNextSet()
         XCTAssertEqual(run.load, nextPlan)
 
@@ -164,18 +167,23 @@ extension WorkoutSetTests {
         XCTAssertNil(archive.lastLoadedSet(for: .bodyweightSquat))
     }
 
-    func testGoalStartsRestAndExpiryOnlyMakesTheNextSetReadyOnce() throws {
+    func testGoalKeepsCountingAndOnlyDoneSetStartsRest() throws {
         let start = Date(timeIntervalSinceReferenceDate: 100)
         var run = WorkoutRun(startedAt: start, uptime: 10, blocks: [.init(sets: 2, reps: 2, restSeconds: 30)])
         XCTAssertFalse(run.recordRep(at: 11))
         XCTAssertTrue(run.recordRep(at: 12))
-        XCTAssertEqual(run.phase, .resting)
+        XCTAssertEqual(run.phase, .lifting)
         XCTAssertFalse(run.recordRep(at: 13))
-        XCTAssertEqual(run.reps, 2)
-        XCTAssertEqual(run.remainingRest(at: 13), 29)
-        XCTAssertFalse(run.tick(at: 41))
-        XCTAssertTrue(run.tick(at: 42))
-        XCTAssertFalse(run.tick(at: 43))
+        XCTAssertEqual(run.reps, 3)
+        XCTAssertTrue(run.finishSet(at: 13))
+        XCTAssertEqual(run.phase, .resting)
+        XCTAssertFalse(run.finishSet(at: 14))
+        XCTAssertFalse(run.recordRep(at: 14))
+        XCTAssertEqual(run.reps, 3)
+        XCTAssertEqual(run.remainingRest(at: 14), 29)
+        XCTAssertFalse(run.tick(at: 42))
+        XCTAssertTrue(run.tick(at: 43))
+        XCTAssertFalse(run.tick(at: 44))
         XCTAssertEqual(run.phase, .ready)
         XCTAssertEqual(run.setPosition, 1)
         run.beginNextSet()
@@ -188,8 +196,8 @@ extension WorkoutSetTests {
         XCTAssertEqual(run.phase, .lifting)
         run.finish(at: start.addingTimeInterval(38), uptime: 48)
         let result = try XCTUnwrap(run.complete(averageHeartRate: nil, activeEnergy: nil))
-        XCTAssertEqual(result.recordedSets.map(\.reps), [2, 3])
-        XCTAssertEqual(result.reps, 5)
+        XCTAssertEqual(result.recordedSets.map(\.reps), [3, 3])
+        XCTAssertEqual(result.reps, 6)
         XCTAssertEqual(result.targetReps, 4)
         XCTAssertEqual(result.completion, .goalReached)
     }
@@ -198,6 +206,7 @@ extension WorkoutSetTests {
         let start = Date(timeIntervalSinceReferenceDate: 100)
         var run = WorkoutRun(startedAt: start, uptime: 0, blocks: [.init(sets: 2, reps: 1, restSeconds: 20)])
         XCTAssertTrue(run.recordRep(at: 3))
+        XCTAssertTrue(run.finishSet(at: 3))
         run.extendRest(at: 8)
         XCTAssertEqual(run.remainingRest(at: 8), 30)
         run.pause(at: 10)
@@ -213,15 +222,19 @@ extension WorkoutSetTests {
         XCTAssertEqual(run.phase, .ready)
     }
 
-    func testCorrectionCanReopenTheSetWithoutRepeatingGoalHaptic() {
+    func testCorrectingDuringRestKeepsSetClosedUntilExplicitlyReopened() {
         var run = WorkoutRun(startedAt: .now, uptime: 0, blocks: [.init(sets: 3, reps: 1, restSeconds: 0)])
         XCTAssertFalse(run.adjustReps(by: -1, at: 1))
         XCTAssertEqual(run.reps, 0)
         XCTAssertTrue(run.adjustReps(by: 1, at: 2))
+        XCTAssertTrue(run.finishSet(at: 2))
         XCTAssertEqual(run.phase, .ready)
         XCTAssertFalse(run.adjustReps(by: -1, at: 3))
+        XCTAssertEqual(run.phase, .ready)
+        XCTAssertTrue(run.reopenSet())
         XCTAssertEqual(run.phase, .lifting)
         XCTAssertFalse(run.recordRep(at: 4))
+        XCTAssertTrue(run.finishSet(at: 4))
         XCTAssertEqual(run.phase, .ready)
         run.beginNextSet()
         XCTAssertTrue(run.recordRep(at: 5))
@@ -230,6 +243,41 @@ extension WorkoutSetTests {
         XCTAssertEqual(summary?.completion, .belowGoal)
         XCTAssertEqual(summary?.recordedSets.map(\.reps), [1, 1])
         XCTAssertEqual(summary?.plannedSetCount, 3)
+    }
+
+    func testBelowTargetSetAndNextWeightSurviveRecoveryIndependently() throws {
+        let current = WorkoutLoad(amount: 8, unit: .kilograms)
+        let next = WorkoutLoad(amount: 10, unit: .kilograms)
+        var run = WorkoutRun(startedAt: .now, uptime: 0, blocks: [.init(sets: 3, reps: 12, restSeconds: 30, load: current)])
+        XCTAssertFalse(run.finishSet(at: 0))
+        for _ in 0..<9 { XCTAssertFalse(run.recordRep()) }
+        XCTAssertTrue(run.finishSet(at: 10))
+        run.setLoad(next)
+        run.setNextLoad(next)
+        XCTAssertEqual(run.load, current)
+        XCTAssertEqual(run.nextLoad, next)
+        let data = try JSONEncoder().encode(WorkoutCheckpoint(run: run, poses: nil, uptime: 12))
+        guard case .active(var restored, _) = try JSONDecoder().decode(WorkoutCheckpoint.self, from: data) else {
+            return XCTFail("Expected an active workout")
+        }
+        XCTAssertEqual(restored.nextLoad, next)
+        restored.resume(at: 100)
+        restored.skipRest()
+        restored.beginNextSet()
+        XCTAssertEqual(restored.reps, 0)
+        XCTAssertEqual(restored.load, next)
+        XCTAssertFalse(restored.recordRep())
+        XCTAssertTrue(restored.finishSet(at: 102))
+        restored.setNextLoad(nil)
+        XCTAssertNil(restored.nextLoad)
+        restored.skipRest()
+        restored.beginNextSet()
+        XCTAssertNil(restored.load)
+        XCTAssertFalse(restored.recordRep())
+        restored.finish(at: .now, uptime: 105)
+        let summary = try XCTUnwrap(restored.complete(averageHeartRate: nil, activeEnergy: nil))
+        XCTAssertEqual(summary.recordedSets.map(\.reps), [9, 1, 1])
+        XCTAssertEqual(summary.recordedSets.map(\.load), [current, next, nil])
     }
 }
 

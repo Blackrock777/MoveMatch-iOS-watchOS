@@ -32,7 +32,7 @@ An accelerometer measures linear acceleration. The raw signal includes gravity. 
 
 ## From reps to sets
 
-A `WorkoutBlock` gives one exercise, set count, rep target and rest duration. `WorkoutRun` turns those blocks into an ordered series. On an intermediate goal the Watch stops sampling and starts rest. Rest expiry makes the next set ready, and pressing the button begins it. Exercise changes require calibration again. Manual corrections below an auto-completed goal reopen that set. Haptics for the same set goal occur once.
+A `WorkoutBlock` gives one exercise, set count, rep target and rest duration. `WorkoutRun` turns those blocks into an ordered series. The goal gives one haptic per set. **Done Set** closes the current set with the logged reps and starts rest. Rest expiry makes the next set ready. **Resume This Set** reopens the current set. Exercise changes require calibration again.
 
 **Count Manually** lets you skip calibration or switch during a set while keeping your logged reps. The mode stays active for consecutive sets of that exercise. A mixed sensor and manual set is excluded from automatic count comparisons because the sensor observed only part of it.
 
@@ -40,7 +40,7 @@ Workout time uses device uptime, includes programmed rest and excludes explicit 
 
 The Watch writes an atomic checkpoint as the workout progresses. It stores elapsed time and remaining rest as durations, so recovery works even if the device uptime has restarted. A restored workout opens paused. When HealthKit can recover the same session, MoveMatch reattaches to it. Otherwise the workout can continue in the foreground with local logging. The workout ID lets recovery recognize any summary that already reached history.
 
-Optional set weight stores the amount, unit and whether that amount is total or per hand. A set's last-workout reference matches the exercise and the load basis when one was selected. Older workouts still open without a weight value.
+Optional set weight stores the amount, unit and whether that amount is total or per hand. **Next Set Weight** stores a separate override for the upcoming set through rest and recovery. A set's last-workout reference matches the exercise and the load basis when one was selected. Older workouts still open without a weight value.
 
 ## What Motion Insights measure
 
@@ -62,6 +62,7 @@ The optional Watch heart-rate reminder uses the newest sample’s HealthKit time
 
 - `sendMessage` provides immediate state when reachable. `updateApplicationContext` carries recent state with the set phase and rest deadline for later delivery. Sequence numbers prevent an earlier update reopening a finished workout.
 - `transferUserInfo` queues individual summaries and receipts. The Watch writes the summary and pending ID in one atomic operation. The iPhone deduplicates by workout ID and acknowledges only after saving.
+- The iPhone owns corrections to completed workouts. Each save increments the workout's correction revision, queues it for the Watch and updates the iPhone's History and Progress. The Watch applies newer revisions and includes the revision in its receipt. A delayed original or earlier edit cannot overwrite a newer correction. Sensor counts and Apple Health measurements are preserved.
 - The phone’s latest routine catalog travels in the opposite direction using application context. The Watch ignores stale versions and acknowledges the version it has persisted. Routine updates do not alter a plan already selected for the current workout.
 - The app stores a protected Codable archive in each device’s Application Support folder. Optional fields preserve older data. A legacy summary becomes a one-set breakdown when read. [Apple’s WatchConnectivity guide](https://developer.apple.com/documentation/watchconnectivity/transferring-data-with-watch-connectivity)
 
