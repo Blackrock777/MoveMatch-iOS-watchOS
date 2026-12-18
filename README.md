@@ -6,15 +6,15 @@ MoveMatch is a native iPhone and Apple Watch gym assistant for Apple Developer A
 
 - Choose Bicep Curl, Lateral Raise, Front Raise or Triceps Kickback for Watch-assisted counting. The raises and kickback are experimental. Log Bodyweight Squats, Dumbbell Shoulder Presses and Single-Arm Dumbbell Rows manually.
 - Open **Today → Exercise Guide** for original offline demonstrations with playback, pose controls and written cues. Open a synced set’s **Compare Rep Count** to compare raw Watch detections with an independent hand tally. [Exercise testing guide](Docs/EXERCISE-VALIDATION.md)
-- Configure sets, reps and rest for a quick workout. The Watch gives a goal haptic, starts rest between sets, and gives a different haptic when the timer expires. Skip rest, add 15 seconds, or start the next set when ready.
-- Correct the current count with the minus and plus controls. If you correct a just-finished set below its goal, tracking resumes for that set. Use **Count Manually** during calibration or a set if you need to switch to manual logging.
-- Add weight in Quick Workout, a routine or a set. Choose kilograms or pounds and whether the weight is total or per hand. The rest screen shows the next set and the most recent comparable weighted set from a saved workout.
+- Configure sets, reps and rest for a quick workout. The Watch gives a goal haptic and keeps counting. Tap **Done Set** when you put the weight down to start rest, even if you finished below your target. Skip rest, add 15 seconds, or start the next set when ready.
+- Correct the count with minus and plus. Tap **Resume This Set** to return from rest. Use **Count Manually** during calibration or a set to switch to manual logging.
+- Add weight in Quick Workout, a routine or a set. Choose kilograms or pounds and whether the weight is total or per hand. Use **Next Set Weight** during rest to change the upcoming set's load. Tap a set in iPhone **History** to correct its logged reps or weight after the workout.
 - See **Active calories** during a Watch workout, on iPhone Live and in the completed summary when Apple Health provides them. This is an Apple Watch estimate for the whole workout. Use the recorded weight and reps to compare individual sets. [How Apple Watch estimates calories](https://support.apple.com/en-us/105002)
 - Set an optional **Heart Rate Alert** on the Watch before starting. Sustained readings above your selected bpm display a training reminder with a Pause Workout button. The alert is off by default. Ask a clinician about your exercise heart-rate target if you have a heart condition or take medication that affects your heart rate. [American Heart Association](https://www.heart.org/en/healthy-living/exercise-and-physical-activity/fitness-basics/target-heart-rates)
 - Reopen the Watch app after an interruption to resume the recovered workout or finish it. A saved rest countdown restarts when you resume.
 - Build and reorder routines on iPhone. The Watch keeps its last downloaded library and copies the selected routine before starting. If the exercise changes, it asks for the new calibration before tracking.
 - Use **Dashboard**, **Live Workout**, **History**, **Progress** and **Routines** on iPhone. Charts use recorded workouts, with daily and weekly views and an exercise filter.
-- In **Progress → Strength progress**, compare the best logged weight from each session at the same exercise, rep count and load basis. The chart shows up to eight matching sessions and supports both kg and lb.
+- In **Progress → Strength progress**, compare the best logged weight from each session at the same exercise, rep count and load basis. Pick a rep count or let MoveMatch use a comparable set. The chart shows up to eight matching sessions. You can also see rep changes at the same weight.
 - Opt in to **Motion Insights** on Watch to see experimental per-set range, tempo, duration and partial wrist arcs in iPhone workout details.
 
 ## Requirements
@@ -65,7 +65,7 @@ In a Watch simulator Debug build, use **Synthetic Demo** to exercise the curl de
 | `Sources/MoveMatchCore` | Exercise detectors, workout state, data models, persistence and analytics |
 | `Tests/MoveMatchCoreTests` | Synthetic sensor traces, timers, migrations, analytics and local sync behavior |
 
-The Watch owns the workout. It writes the completed summary and pending delivery ID locally before sending. The phone writes the summary once by workout ID and then sends a receipt. A separate, versioned routine catalog travels from iPhone to Watch and is acknowledged after saving. Existing workouts without set fields display as one recorded set. The normal workout flow keeps raw motion in memory. MoveMatch stores summaries and routines on the paired devices. [Learning guide](LEARNING.md) · [Privacy policy](Docs/PRIVACY.md)
+The Watch owns the active workout. It writes the completed summary and pending delivery ID locally before sending. The phone writes the summary once by workout ID and then sends a receipt. History edits are saved on iPhone and queued back to Watch for future weight references. A separate, versioned routine catalog travels from iPhone to Watch and is acknowledged after saving. Existing workouts without set fields display as one recorded set. The normal workout flow keeps raw motion in memory. MoveMatch stores summaries and routines on the paired devices. [Learning guide](LEARNING.md) · [Privacy policy](Docs/PRIVACY.md)
 
 ## Validation and limitations
 

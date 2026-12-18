@@ -76,6 +76,7 @@ public struct WorkoutSummary: Codable, Equatable, Identifiable, Sendable {
     public let sets: [RecordedWorkoutSet]?
     public let plannedSetCount: Int?
     public let routineName: String?
+    public let correctionRevision: Int?
 
     /// Older archives recorded only one exercise and one repetition count.
     public var recordedSets: [RecordedWorkoutSet] {
@@ -98,7 +99,7 @@ public struct WorkoutSummary: Codable, Equatable, Identifiable, Sendable {
         duration: TimeInterval, targetReps: Int, reps: Int,
         averageHeartRate: Double? = nil, activeEnergy: Double? = nil,
         completion: WorkoutCompletion, sets: [RecordedWorkoutSet]? = nil,
-        plannedSetCount: Int? = nil, routineName: String? = nil
+        plannedSetCount: Int? = nil, routineName: String? = nil, correctionRevision: Int? = nil
     ) {
         self.id = id
         self.exercise = exercise
@@ -113,6 +114,23 @@ public struct WorkoutSummary: Codable, Equatable, Identifiable, Sendable {
         self.sets = sets
         self.plannedSetCount = plannedSetCount
         self.routineName = routineName
+        self.correctionRevision = correctionRevision
+    }
+
+    func correctingSet(position: Int, reps: Int, load: WorkoutLoad?) -> Self? {
+        var sets = recordedSets
+        guard let index = sets.firstIndex(where: { $0.position == position }),
+              load?.isValid ?? true, (correctionRevision ?? 0) < Int.max else { return nil }
+        let original = sets[index]
+        guard original.acceptsCorrectedReps(reps), original.reps != reps || original.load != load else { return nil }
+        sets[index] = .init(position: position, exercise: original.exercise, targetReps: original.targetReps,
+                            reps: reps, movementAnalysis: original.movementAnalysis, sensorReps: original.sensorReps, load: load)
+        let reachedGoal = sets.count == (plannedSetCount ?? sets.count) && sets.allSatisfy(\.reachedGoal)
+        let result: WorkoutCompletion = completion == .interrupted ? .interrupted : (reachedGoal ? .goalReached : .belowGoal)
+        return .init(id: id, exercise: exercise, startedAt: startedAt, endedAt: endedAt, duration: duration,
+                     targetReps: targetReps, reps: sets.reduce(0) { $0 + $1.reps }, averageHeartRate: averageHeartRate,
+                     activeEnergy: activeEnergy, completion: result, sets: sets, plannedSetCount: plannedSetCount,
+                     routineName: routineName, correctionRevision: (correctionRevision ?? 0) + 1)
     }
 }
 

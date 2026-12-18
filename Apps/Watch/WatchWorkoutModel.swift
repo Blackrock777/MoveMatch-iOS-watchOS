@@ -115,6 +115,7 @@ final class WatchWorkoutModel {
         transport.onLink = { [weak self] in self?.linkChanged() }
         transport.onRoutineCatalog = { [weak self] catalog in self?.receiveRoutines(catalog) }
         transport.onReceipt = { [weak self] id in self?.recordReceipt(id) }
+        transport.onCorrection = { [weak self] workout in self?.receiveCorrection(workout) }
         health.onMetrics = { [weak self] metrics in self?.updateHealthMetrics(metrics) }
         health.onState = { [weak self] state, previous in self?.healthStateChanged(state, from: previous) }
         health.onFinish = { [weak self] metrics, error in self?.complete(with: metrics, error: error) }
@@ -164,6 +165,12 @@ final class WatchWorkoutModel {
         run?.setLoad(load)
         persistCheckpoint()
         publish(force: true)
+    }
+
+    func setNextLoad(_ load: WorkoutLoad?) {
+        guard !busy else { return }
+        run?.setNextLoad(load)
+        persistCheckpoint()
     }
 
     var summarySyncStatus: String {
@@ -355,12 +362,23 @@ final class WatchWorkoutModel {
     }
 
     func correctReps(by change: Int) {
-        let previous = setPhase
-        let reachedGoal = run?.adjustReps(by: change, at: uptime) == true
-        if status == .running, previous != .lifting, setPhase == .lifting {
-            beginTracking()
-        }
-        didChangeReps(reachedGoal: reachedGoal, previous: previous)
+        let reachedGoal = run?.adjustReps(by: change) == true
+        didChangeReps(reachedGoal: reachedGoal)
+    }
+
+    func finishSet() {
+        guard run?.finishSet(at: uptime) == true else { return }
+        motion.stop()
+        detector = nil
+        analyzer?.discardCandidate()
+        persistCheckpoint()
+        updateTimers()
+        publish(force: true)
+    }
+
+    func reopenSet() {
+        guard run?.reopenSet() == true else { return }
+        beginTracking()
     }
 
     func skipRest() {
@@ -593,8 +611,8 @@ final class WatchWorkoutModel {
                 run?.updateMovementAnalysis(analyzer?.summary)
             }
             if counted {
-                let reachedGoal = run?.recordRep(at: uptime) == true
-                didChangeReps(reachedGoal: reachedGoal, previous: .lifting)
+                let reachedGoal = run?.recordRep() == true
+                didChangeReps(reachedGoal: reachedGoal)
             }
         }
 
@@ -608,16 +626,10 @@ final class WatchWorkoutModel {
         #endif
     }
 
-    private func didChangeReps(reachedGoal: Bool, previous: SetPhase?) {
+    private func didChangeReps(reachedGoal: Bool) {
         persistCheckpoint()
         if reachedGoal, !simulated { WKInterfaceDevice.current().play(.success) }
-        if previous == .lifting, setPhase != .lifting {
-            motion.stop()
-            detector = nil
-            analyzer?.discardCandidate()
-        }
-        updateTimers()
-        if previous != setPhase || reachedGoal { publish(force: true) }
+        if reachedGoal { publish(force: true) }
     }
 
     private func motionFailed(_ error: Error) {
@@ -833,6 +845,19 @@ final class WatchWorkoutModel {
 
     private func queuePending() {
         for workout in archive?.pending ?? [] { transport.enqueue(workout) }
+    }
+
+    private func receiveCorrection(_ workout: WorkoutSummary) {
+        guard let revision = workout.correctionRevision, revision > 0 else { return }
+        loadArchive()
+        guard archive != nil else { return }
+        do {
+            try archive?.applyCorrection(workout)
+            if summary?.id == workout.id { summary = archive?.workout(workout.id) }
+            transport.acknowledgeCorrection(workout.id, revision: revision)
+        } catch {
+            storageNotice = "The iPhone workout correction couldn’t be saved on Watch."
+        }
     }
 
     private func recordReceipt(_ id: UUID) {

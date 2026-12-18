@@ -63,6 +63,70 @@ final class WorkoutTests: XCTestCase {
         XCTAssertEqual(summary.terminalSnapshot.activeEnergy, 4.5)
     }
 
+    func testHistoryCorrectionsPreserveSensorCountsAndHealthMetricsAndSyncInRevisionOrder() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let phoneFile = directory.appendingPathComponent("Phone/workouts.json")
+        let watchFile = directory.appendingPathComponent("Watch/workouts.json")
+        let weight = WorkoutLoad(amount: 8, unit: .kilograms)
+        let nextWeight = WorkoutLoad(amount: 10, unit: .kilograms)
+        let workout = WorkoutSummary(
+            id: UUID(), startedAt: start, endedAt: start.addingTimeInterval(30), duration: 30,
+            targetReps: 10, reps: 9, averageHeartRate: 105, activeEnergy: 5, completion: .belowGoal,
+            sets: [.init(position: 1, exercise: .bicepCurl, targetReps: 10, reps: 9, sensorReps: 8, load: weight)],
+            plannedSetCount: 1
+        )
+        var phone = try WorkoutArchive(file: phoneFile)
+        var watch = try WorkoutArchive(file: watchFile)
+        try phone.insert(workout)
+        try watch.insert(workout, enqueue: true)
+        XCTAssertFalse(try phone.correctSet(workoutID: workout.id, position: 1, reps: -1, load: weight))
+        XCTAssertFalse(try phone.correctSet(workoutID: workout.id, position: 1, reps: 9, load: weight))
+        XCTAssertTrue(try phone.correctSet(workoutID: workout.id, position: 1, reps: 10, load: nextWeight))
+        let first = try XCTUnwrap(phone.pending.first)
+        XCTAssertEqual(first.completion, .goalReached)
+        XCTAssertEqual(first.correctionRevision, 1)
+
+        XCTAssertTrue(try phone.correctSet(workoutID: workout.id, position: 1, reps: 11, load: nil))
+        phone = try WorkoutArchive(file: phoneFile)
+        let latest = try XCTUnwrap(phone.pending.first)
+        XCTAssertEqual(latest.correctionRevision, 2)
+        XCTAssertEqual(latest.reps, 11)
+        XCTAssertEqual(latest.recordedSets.first?.sensorReps, 8)
+        XCTAssertNil(latest.recordedSets.first?.load)
+        XCTAssertEqual(latest.averageHeartRate, 105)
+        XCTAssertEqual(latest.activeEnergy, 5)
+        XCTAssertEqual(latest.endedAt, workout.endedAt)
+        XCTAssertFalse(try phone.insert(workout))
+        XCTAssertEqual(phone.workout(workout.id), latest)
+
+        XCTAssertTrue(try watch.applyCorrection(roundTrip(latest)))
+        XCTAssertFalse(try watch.applyCorrection(first))
+        XCTAssertFalse(try watch.applyCorrection(latest))
+        XCTAssertEqual(try WorkoutArchive(file: watchFile).workouts, [latest])
+        XCTAssertFalse(watch.isPending(workout.id))
+
+        try phone.acknowledgeCorrection(workout.id, revision: 1)
+        XCTAssertTrue(phone.isPending(workout.id))
+        try phone.acknowledgeCorrection(workout.id, revision: 2)
+        XCTAssertFalse(try WorkoutArchive(file: phoneFile).isPending(workout.id))
+    }
+
+    func testHistoryCorrectionUpgradesLegacySetAndPreservesInterruption() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var archive = try WorkoutArchive(file: directory.appendingPathComponent("workouts.json"))
+        let summary = WorkoutSummary(id: UUID(), startedAt: start, endedAt: start.addingTimeInterval(30),
+                                     duration: 30, targetReps: 10, reps: 8, completion: .interrupted)
+        try archive.insert(summary)
+        let load = WorkoutLoad(amount: 8, unit: .kilograms, basis: .perHand)
+        XCTAssertTrue(try archive.correctSet(workoutID: summary.id, position: 1, reps: 10, load: load))
+        let corrected = try XCTUnwrap(archive.workout(summary.id))
+        XCTAssertEqual(corrected.recordedSets.first?.load, load)
+        XCTAssertEqual(corrected.reps, 10)
+        XCTAssertEqual(corrected.completion, .interrupted)
+    }
+
     func testHeartRateAlertRequiresSustainedHighReadingsAndRearmsBelowLimit() {
         var alert = WorkoutHeartRateAlert()
         func read(_ bpm: Double, at offset: TimeInterval) {

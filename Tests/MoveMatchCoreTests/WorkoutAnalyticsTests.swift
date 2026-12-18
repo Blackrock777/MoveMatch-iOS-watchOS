@@ -118,6 +118,35 @@ final class WorkoutAnalyticsTests: XCTestCase {
         XCTAssertEqual(progress.previous.map(\.id), workouts[2...8].reversed().map(\.id))
     }
 
+    func testDropSetDoesNotHideComparableHeavierSetAndRepCountCanBeSelected() throws {
+        let date = Date(timeIntervalSinceReferenceDate: 3_000)
+        let older = sample(date, reps: 10, sets: [weightedSet(10, weight: 10)])
+        let latest = sample(date.addingTimeInterval(60), reps: 25, sets: [
+            weightedSet(10, weight: 12),
+            weightedSet(15, weight: 8, position: 2)
+        ])
+        let bestMatch = try XCTUnwrap(WorkoutAnalytics.strengthProgress([older, latest]))
+        XCTAssertEqual(bestMatch.reps, 10)
+        XCTAssertEqual(bestMatch.repOptions, [10, 15])
+        XCTAssertEqual(bestMatch.previous.first?.load.amount, 10)
+        XCTAssertEqual(bestMatch.latest.load.amount, 12)
+        let dropSet = try XCTUnwrap(WorkoutAnalytics.strengthProgress([older, latest], reps: 15))
+        XCTAssertEqual(dropSet.latest.load.amount, 8)
+        XCTAssertTrue(dropSet.previous.isEmpty)
+    }
+
+    func testStrengthProgressFindsMoreRepsAtSameWeight() throws {
+        let date = Date(timeIntervalSinceReferenceDate: 3_000)
+        let older = sample(date, reps: 10, sets: [weightedSet(10, weight: 8, basis: .perHand)])
+        let mismatched = sample(date.addingTimeInterval(30), reps: 8, sets: [weightedSet(8, weight: 8, basis: .total)])
+        let latest = sample(date.addingTimeInterval(60), reps: 12, sets: [weightedSet(12, weight: 8, basis: .perHand)])
+        let progress = try XCTUnwrap(WorkoutAnalytics.strengthProgress([latest, mismatched, older]))
+        XCTAssertTrue(progress.previous.isEmpty)
+        XCTAssertEqual(progress.sameWeight?.previous, 10)
+        XCTAssertEqual(progress.sameWeight?.latest, 12)
+        XCTAssertEqual(progress.sameWeight?.previousDate, older.endedAt)
+    }
+
     private func weightedSet(
         _ reps: Int, weight: Double, exercise: Exercise = .bicepCurl, unit: WorkoutLoad.Unit = .kilograms,
         basis: WorkoutLoad.Basis = .total, position: Int = 1

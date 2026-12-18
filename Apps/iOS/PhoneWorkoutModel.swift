@@ -24,6 +24,7 @@ final class PhoneWorkoutModel {
             guard let self else { return }
             link = transport.link
             publishRoutines()
+            queueCorrections()
         }
         transport.onRoutineReceipt = { [weak self] revision in
             guard let self else { return }
@@ -31,10 +32,36 @@ final class PhoneWorkoutModel {
         }
         transport.onSnapshot = { [weak self] in self?.receive($0) }
         transport.onWorkout = { [weak self] in self?.receive($0) }
+        transport.onCorrectionReceipt = { [weak self] id, revision in self?.receiveCorrectionReceipt(id, revision: revision) }
         transport.start()
     }
 
     var latest: WorkoutSummary? { workouts.first }
+
+    func correctionIsPending(for id: UUID) -> Bool { archive?.isPending(id) == true }
+
+    func correctSet(workoutID: UUID, position: Int, reps: Int, load: WorkoutLoad?) -> Bool {
+        loadArchive()
+        do {
+            guard try archive?.correctSet(workoutID: workoutID, position: position, reps: reps, load: load) == true,
+                  let archive, let corrected = archive.workout(workoutID) else { return false }
+            workouts = archive.workouts
+            if live?.id == workoutID { live = corrected.terminalSnapshot }
+            queueCorrections()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func queueCorrections() {
+        for workout in archive?.pending ?? [] { transport.enqueue(workout) }
+    }
+
+    private func receiveCorrectionReceipt(_ id: UUID, revision: Int) {
+        do { try archive?.acknowledgeCorrection(id, revision: revision) }
+        catch { storageNotice = "The Watch receipt couldn’t be saved. MoveMatch will retry syncing." }
+    }
 
     func refresh() {
         loadArchive()
@@ -113,7 +140,7 @@ final class PhoneWorkoutModel {
             unsaved[summary.id] = nil
             if unsaved.isEmpty { storageNotice = nil }
             workouts = archive?.workouts ?? []
-            let terminal = summary.terminalSnapshot
+            let terminal = archive?.workout(summary.id)?.terminalSnapshot ?? summary.terminalSnapshot
             if live == nil || live?.id == terminal.id || terminal.supersedes(live) {
                 live = terminal
                 lastReceived = .now

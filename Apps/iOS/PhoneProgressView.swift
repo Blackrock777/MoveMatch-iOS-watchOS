@@ -6,6 +6,7 @@ struct PhoneProgressView: View {
     let workouts: [WorkoutSummary]
     @State private var period = WorkoutAnalytics.Period.daily
     @State private var exercise: Exercise?
+    @State private var comparisonReps: Int?
 
     var body: some View {
         List {
@@ -24,6 +25,7 @@ struct PhoneProgressView: View {
                             Text(item.selectionTitle).tag(Optional(item))
                         }
                     }
+                    .onChange(of: exercise) { _, _ in comparisonReps = nil }
                 }
                 strengthProgress
                 Section("Activity") {
@@ -43,7 +45,11 @@ struct PhoneProgressView: View {
 
     private var strengthProgress: some View {
         Section("Strength progress") {
-            if let progress = WorkoutAnalytics.strengthProgress(workouts, exercise: exercise) {
+            if let automatic = WorkoutAnalytics.strengthProgress(workouts, exercise: exercise) {
+                let selection = comparisonReps.flatMap { automatic.repOptions.contains($0) ? $0 : nil }
+                let progress = selection.flatMap {
+                    WorkoutAnalytics.strengthProgress(workouts, exercise: automatic.exercise, reps: $0)
+                } ?? automatic
                 let latest = progress.latest
                 let unit = latest.load.unit
                 let basis = latest.load.basis == .perHand ? "Weight per hand" : "Total weight"
@@ -53,7 +59,15 @@ struct PhoneProgressView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-                strengthSet(latest, title: "Latest weighted session")
+                if automatic.repOptions.count > 1 {
+                    Picker("Rep count", selection: Binding(get: { selection }, set: { comparisonReps = $0 })) {
+                        Text("Best match").tag(nil as Int?)
+                        ForEach(automatic.repOptions, id: \.self) { count in
+                            Text(WorkoutDisplay.repetitions(count)).tag(Optional(count))
+                        }
+                    }
+                }
+                strengthSet(latest, title: "Latest match")
                 if let previous = progress.previous.first {
                     strengthSet(previous, title: "Previous match")
                     let difference = latest.load.amount - previous.load.amount(in: unit)
@@ -68,6 +82,19 @@ struct PhoneProgressView: View {
                     Text("Log another session with the same rep count and weight basis to compare.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+                if let comparison = progress.sameWeight, comparison.latest != comparison.previous {
+                    LabeledContent {
+                        Text("\(comparison.previous) → \(comparison.latest) reps")
+                            .font(.subheadline.weight(.semibold))
+                    } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("At \(WorkoutDisplay.load(latest.load))")
+                            Text("Since \(comparison.previousDate.formatted(date: .abbreviated, time: .omitted))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
             } else {
                 Text("Log a weight on Apple Watch to compare sets for \(exercise?.name ?? "an exercise").")
