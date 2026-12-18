@@ -273,10 +273,7 @@ struct WatchWorkoutView: View {
             if model.status != .finishing, model.setPhase == .resting || model.setPhase == .ready {
                 restPanel
             } else {
-                RepRing(count: model.reps, goal: model.activeGoal, lineWidth: 7)
-                    .frame(width: typeSize.isAccessibilitySize ? 154 : 124)
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity)
+                workoutCount
                 if model.countsWithMotion, model.status == .running,
                    model.reps == 0, let cue = model.movementCue {
                     Text(movementInstruction(cue)).font(.caption).foregroundStyle(.secondary)
@@ -289,12 +286,6 @@ struct WatchWorkoutView: View {
                         Button("Add Rep", systemImage: "plus") { model.correctReps(by: 1) }
                             .buttonStyle(.borderedProminent)
                     }
-                }
-                if model.setCount > 1 {
-                    Text("Set \(model.setPosition) of \(model.setCount)").font(.caption)
-                }
-                if model.reps >= model.activeGoal, model.status == .running {
-                    Label("Goal reached", systemImage: "checkmark.circle").font(.caption)
                 }
             }
             if model.status == .running, model.countsWithMotion || model.setPhase != .lifting {
@@ -329,6 +320,26 @@ struct WatchWorkoutView: View {
                 }
             }
         }
+    }
+
+    private var workoutCount: some View {
+        let stack = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
+        return stack {
+            RepRing(count: model.reps, goal: model.activeGoal, lineWidth: 5)
+                .frame(width: typeSize.isAccessibilitySize ? 114 : 74)
+            if model.setCount > 1 || (model.reps >= model.activeGoal && model.status == .running) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if model.setCount > 1 {
+                        Text("Set \(model.setPosition) of \(model.setCount)")
+                    }
+                    if model.reps >= model.activeGoal, model.status == .running {
+                        Label("Goal reached", systemImage: "checkmark.circle")
+                    }
+                }
+                .font(.caption)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var setAction: some View {
