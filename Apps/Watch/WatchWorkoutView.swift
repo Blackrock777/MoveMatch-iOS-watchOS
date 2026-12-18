@@ -54,9 +54,6 @@ struct WatchWorkoutView: View {
                 heartRateWarning(limit: limit)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if showsSetAction { setAction }
-        }
         .onChange(of: model.heartRateAlertActive) { _, active in
             if active {
                 AccessibilityNotification.Announcement("Heart rate above your alert limit. Pause Workout is available.").post()
@@ -327,16 +324,14 @@ struct WatchWorkoutView: View {
         return stack {
             RepRing(count: model.reps, goal: model.activeGoal, lineWidth: 5)
                 .frame(width: typeSize.isAccessibilitySize ? 114 : 74)
-            if model.setCount > 1 || (model.reps >= model.activeGoal && model.status == .running) {
-                VStack(alignment: .leading, spacing: 4) {
+            if model.setCount > 1 || showsSetAction {
+                VStack(alignment: .center, spacing: 4) {
                     if model.setCount > 1 {
                         Text("Set \(model.setPosition) of \(model.setCount)")
+                            .font(.caption)
                     }
-                    if model.reps >= model.activeGoal, model.status == .running {
-                        Label("Goal reached", systemImage: "checkmark.circle")
-                    }
+                    if showsSetAction { setAction }
                 }
-                .font(.caption)
             }
         }
         .frame(maxWidth: .infinity)
@@ -345,17 +340,15 @@ struct WatchWorkoutView: View {
     private var setAction: some View {
         Group {
             if model.nextExercise != nil {
-                Button("Done Set", systemImage: "checkmark") { model.finishSet() }
+                Button("Done Set") { model.finishSet() }
                     .disabled(model.reps == 0)
             } else {
-                Button("Finish Workout", systemImage: "stop.fill") { confirmFinish = true }
+                Button("Finish") { confirmFinish = true }
+                    .accessibilityLabel("Finish Workout")
             }
         }
+        .font(.footnote.weight(.semibold))
         .buttonStyle(.borderedProminent)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity)
-        .background(.regularMaterial)
     }
 
     private func movementInstruction(_ cue: MovementDetector.Cue) -> String {
