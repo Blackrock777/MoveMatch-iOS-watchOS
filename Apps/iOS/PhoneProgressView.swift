@@ -24,6 +24,9 @@ struct PhoneProgressView: View {
                             Text(item.selectionTitle).tag(Optional(item))
                         }
                     }
+                }
+                strengthProgress
+                Section("Activity") {
                     Picker("Period", selection: $period) {
                         Text("Daily").tag(WorkoutAnalytics.Period.daily)
                         Text("Weekly").tag(WorkoutAnalytics.Period.weekly)
@@ -36,6 +39,54 @@ struct PhoneProgressView: View {
             }
         }
         .navigationTitle("Progress")
+    }
+
+    private var strengthProgress: some View {
+        Section("Strength progress") {
+            if let progress = WorkoutAnalytics.strengthProgress(workouts, exercise: exercise) {
+                let latest = progress.latest
+                let unit = latest.load.unit
+                let basis = latest.load.basis == .perHand ? "Weight per hand" : "Total weight"
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(progress.exercise.name).font(.headline)
+                    Text("Best weight at \(WorkoutDisplay.repetitions(progress.reps)) · \(basis)")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                strengthSet(latest, title: "Latest weighted session")
+                if let previous = progress.previous.first {
+                    strengthSet(previous, title: "Previous match")
+                    let difference = latest.load.amount - previous.load.amount(in: unit)
+                    let absolute = abs(difference).formatted(.number.precision(.fractionLength(0...2)))
+                    Text(abs(difference) < 0.005 ? "Same weight" :
+                        "\(absolute) \(unit.symbol) \(difference > 0 ? "heavier" : "lighter")")
+                        .font(.subheadline.weight(.semibold))
+                    if progress.previous.count >= 2 {
+                        StrengthProgressChart(sessions: Array(progress.previous.reversed()) + [latest], unit: unit)
+                    }
+                } else {
+                    Text("Log another session with the same rep count and weight basis to compare.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text("Log a weight on Apple Watch to compare sets for \(exercise?.name ?? "an exercise").")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func strengthSet(_ session: WorkoutAnalytics.StrengthProgress.Session, title: String) -> some View {
+        LabeledContent {
+            Text(WorkoutDisplay.load(session.load)).font(.subheadline.weight(.semibold))
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                Text(session.endedAt.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 
     @ViewBuilder
@@ -61,6 +112,41 @@ struct PhoneProgressView: View {
                 LabeledContent(caption, value: WorkoutDisplay.duration(seconds)).font(.footnote)
             }
         }
+    }
+}
+
+private struct StrengthProgressChart: View {
+    let sessions: [WorkoutAnalytics.StrengthProgress.Session]
+    let unit: WorkoutLoad.Unit
+
+    var body: some View {
+        let points = Array(sessions.enumerated())
+        let categories = points.map { String($0.offset) }
+        let axisLabels = points.filter { $0.offset == points.count - 1 || $0.offset.isMultiple(of: 3) }
+            .map { String($0.offset) }
+        let maximum = sessions.map { $0.load.amount(in: unit) }.max() ?? 1
+
+        Chart(points, id: \.element.id) { index, session in
+            BarMark(x: .value("Session", String(index)), y: .value("Weight (\(unit.symbol))", session.load.amount(in: unit)))
+                .foregroundStyle(Color.accentColor.opacity(index == sessions.count - 1 ? 1 : 0.45))
+                .cornerRadius(3)
+                .accessibilityLabel(session.endedAt.formatted(date: .abbreviated, time: .shortened))
+                .accessibilityValue(WorkoutDisplay.load(session.load))
+        }
+        .chartXScale(domain: categories)
+        .chartYScale(domain: 0...max(1, maximum * 1.15))
+        .chartXAxis {
+            AxisMarks(values: axisLabels) { value in
+                AxisValueLabel {
+                    if let category = value.as(String.self), let index = Int(category), sessions.indices.contains(index) {
+                        Text(sessions[index].endedAt.formatted(.dateTime.month(.abbreviated).day()))
+                    }
+                }
+            }
+        }
+        .chartYAxisLabel("Weight (\(unit.symbol))")
+        .frame(height: 145)
+        .accessibilityLabel("Best weight by session")
     }
 }
 

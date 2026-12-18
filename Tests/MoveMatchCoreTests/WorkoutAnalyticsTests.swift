@@ -48,6 +48,84 @@ final class WorkoutAnalyticsTests: XCTestCase {
         XCTAssertEqual(progress.displayRest(at: now.addingTimeInterval(21), ticking: true), 0)
     }
 
+    func testStrengthProgressMatchesExerciseRepCountAndWeightBasis() throws {
+        let date = Date(timeIntervalSinceReferenceDate: 3_000)
+        let older = sample(date, reps: 26, sets: [
+            weightedSet(10, weight: 10, basis: .perHand),
+            weightedSet(6, weight: 15, basis: .perHand, position: 2),
+            weightedSet(10, weight: 20, basis: .total, position: 3)
+        ])
+        let unrelated = sample(date.addingTimeInterval(60), reps: 10, sets: [
+            weightedSet(10, weight: 9, exercise: .lateralRaise, basis: .perHand)
+        ])
+        let latest = sample(date.addingTimeInterval(120), reps: 20, sets: [
+            weightedSet(10, weight: 12, basis: .perHand),
+            weightedSet(10, weight: 11, basis: .perHand, position: 2)
+        ])
+
+        let progress = try XCTUnwrap(WorkoutAnalytics.strengthProgress([unrelated, latest, older]))
+        XCTAssertEqual(progress.exercise, .bicepCurl)
+        XCTAssertEqual(progress.reps, 10)
+        XCTAssertEqual(progress.latest.id, latest.id)
+        XCTAssertEqual(progress.latest.load.amount, 12, "Use the heaviest matching set within the session.")
+        XCTAssertEqual(progress.previous.map(\.id), [older.id])
+        XCTAssertEqual(progress.previous.first?.load.amount, 10)
+
+        let raises = try XCTUnwrap(WorkoutAnalytics.strengthProgress([unrelated, latest, older], exercise: .lateralRaise))
+        XCTAssertEqual(raises.latest.id, unrelated.id)
+        XCTAssertTrue(raises.previous.isEmpty)
+    }
+
+    func testStrengthProgressComparesKilogramsAndPoundsAcrossSessions() throws {
+        let date = Date(timeIntervalSinceReferenceDate: 3_000)
+        let older = sample(date, reps: 20, sets: [
+            weightedSet(10, weight: 20, unit: .pounds),
+            weightedSet(10, weight: 10, position: 2)
+        ])
+        let latest = sample(date.addingTimeInterval(60), reps: 10, sets: [
+            weightedSet(10, weight: 25, unit: .pounds)
+        ])
+        let progress = try XCTUnwrap(WorkoutAnalytics.strengthProgress([latest, older]))
+        let previous = try XCTUnwrap(progress.previous.first)
+        XCTAssertEqual(previous.load.amount, 10)
+        XCTAssertEqual(previous.load.unit, .kilograms)
+        XCTAssertEqual(previous.load.amount(in: .pounds), 22.0462, accuracy: 0.0001)
+        XCTAssertEqual(progress.latest.load.amount(in: .kilograms), 11.3398, accuracy: 0.0001)
+    }
+
+    func testStrengthProgressIgnoresUnweightedLegacyZeroRepAndInvalidSets() throws {
+        let date = Date(timeIntervalSinceReferenceDate: 3_000)
+        let legacy = sample(date, reps: 12)
+        let zero = sample(date, reps: 0, sets: [weightedSet(0, weight: 18)])
+        let invalid = sample(date, reps: 10, sets: [weightedSet(10, weight: -10)])
+        XCTAssertNil(WorkoutAnalytics.strengthProgress([legacy, zero, invalid]))
+
+        let weighted = sample(date.addingTimeInterval(-60), reps: 10, sets: [weightedSet(10, weight: 10)])
+        let progress = try XCTUnwrap(WorkoutAnalytics.strengthProgress([legacy, weighted, zero, invalid]))
+        XCTAssertEqual(progress.latest.id, weighted.id)
+        XCTAssertTrue(progress.previous.isEmpty)
+    }
+
+    func testStrengthProgressLimitsHistoryToEightMatchingSessions() throws {
+        let date = Date(timeIntervalSinceReferenceDate: 3_000)
+        let workouts = (1...10).map { day in
+            sample(date.addingTimeInterval(Double(day) * 86_400), reps: 10, sets: [
+                weightedSet(10, weight: Double(day))
+            ])
+        }
+        let progress = try XCTUnwrap(WorkoutAnalytics.strengthProgress(workouts))
+        XCTAssertEqual(progress.latest.id, workouts[9].id)
+        XCTAssertEqual(progress.previous.map(\.id), workouts[2...8].reversed().map(\.id))
+    }
+
+    private func weightedSet(
+        _ reps: Int, weight: Double, exercise: Exercise = .bicepCurl, unit: WorkoutLoad.Unit = .kilograms,
+        basis: WorkoutLoad.Basis = .total, position: Int = 1
+    ) -> RecordedWorkoutSet {
+        .init(position: position, exercise: exercise, targetReps: 10, reps: reps,
+              load: .init(amount: weight, unit: unit, basis: basis))
+    }
+
     private func sample(_ date: Date, reps: Int, duration: TimeInterval = 30,
                         sets: [RecordedWorkoutSet]? = nil) -> WorkoutSummary {
         .init(id: UUID(), startedAt: date.addingTimeInterval(-duration), endedAt: date,
