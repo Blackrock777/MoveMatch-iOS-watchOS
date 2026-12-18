@@ -5,6 +5,8 @@ public struct WorkoutLoad: Codable, Equatable, Sendable {
         case kilograms, pounds
 
         public var symbol: String { self == .kilograms ? "kg" : "lb" }
+
+        fileprivate var massUnit: UnitMass { self == .kilograms ? .kilograms : .pounds }
     }
 
     public enum Basis: String, CaseIterable, Codable, Sendable {
@@ -23,6 +25,11 @@ public struct WorkoutLoad: Codable, Equatable, Sendable {
     }
 
     public var isValid: Bool { Self.amountRange.contains(amount) }
+
+    public func amount(in unit: Unit) -> Double {
+        guard unit != self.unit else { return amount }
+        return Measurement(value: amount, unit: self.unit.massUnit).converted(to: unit.massUnit).value
+    }
 }
 
 public struct WorkoutBlock: Codable, Equatable, Sendable {

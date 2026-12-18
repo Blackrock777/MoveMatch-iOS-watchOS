@@ -14,6 +14,7 @@ MoveMatch is a native iPhone and Apple Watch gym assistant for Apple Developer A
 - Reopen the Watch app after an interruption to resume the recovered workout or finish it. A saved rest countdown restarts when you resume.
 - Build and reorder routines on iPhone. The Watch keeps its last downloaded library and copies the selected routine before starting. If the exercise changes, it asks for the new calibration before tracking.
 - Use **Dashboard**, **Live Workout**, **History**, **Progress** and **Routines** on iPhone. Charts use recorded workouts, with daily and weekly views and an exercise filter.
+- In **Progress → Strength progress**, compare the best logged weight from each session at the same exercise, rep count and load basis. The chart shows up to eight matching sessions and supports both kg and lb.
 - Opt in to **Motion Insights** on Watch to see experimental per-set range, tempo, duration and partial wrist arcs in iPhone workout details.
 
 ## Requirements
