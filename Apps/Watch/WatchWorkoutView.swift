@@ -224,23 +224,30 @@ struct WatchWorkoutView: View {
     private func repeatWorkoutButton(_ workout: WorkoutSummary) -> some View {
         let blocks = workout.repeatBlocks
         let setCount = blocks.reduce(0) { $0 + $1.sets }
-        return Button {
-            model.repeatLastWorkout()
-        } label: {
-            Label {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Repeat Last Workout").font(.footnote.weight(.semibold))
-                    Text("\(workout.displayName) · \(WorkoutDisplay.sets(setCount))").font(.caption2)
-                    if let load = blocks.first?.load {
-                        Text("First set · \(WorkoutDisplay.load(load))").font(.caption2)
-                    }
-                }
-            } icon: {
-                Image(systemName: "arrow.clockwise")
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(workout.displayName)
+                .font(.headline)
+                .lineLimit(1)
+            Text(WorkoutDisplay.sets(setCount))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            if let load = blocks.first?.load {
+                Text("First · \(WorkoutDisplay.load(load))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
+            Button {
+                model.repeatLastWorkout()
+            } label: {
+                Label("Repeat Workout", systemImage: "arrow.clockwise")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.black)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityHint("Repeat your last finished workout")
+            .disabled(model.busy || setCount == 0)
         }
-        .buttonStyle(.borderedProminent)
-        .disabled(model.busy || setCount == 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var quickWorkoutOptions: some View {

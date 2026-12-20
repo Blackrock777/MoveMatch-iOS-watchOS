@@ -42,7 +42,7 @@ The Watch writes an atomic checkpoint as the workout progresses. It stores elaps
 
 Optional set weight stores the amount, unit and whether that amount is total or per hand. **Next Set Weight** stores a separate override for the upcoming set through rest and recovery. A set's last-workout reference matches the exercise and the load basis when one was selected. Older workouts still open without a weight value.
 
-The completed summary keeps the original set plan. **Repeat Last Workout** uses the actual logged weight at each set position while keeping the planned rep targets, order and rest. A new workout gets a new ID and a reference to the source session for showing the same set from last time. Earlier summaries recreate only the sets they recorded with the default rest. iPhone **Save as Routine** opens the same plan in the routine editor.
+The completed summary keeps the original set plan. **Repeat Workout** uses the actual logged weight at each set position while keeping the planned rep targets, order and rest. A new workout gets a new ID and a reference to the source session for showing the same set from last time. Earlier summaries recreate only the sets they recorded with the default rest. iPhone **Save as Routine** opens the same plan in the routine editor.
 
 ## What Motion Insights measure
 
