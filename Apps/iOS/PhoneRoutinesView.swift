@@ -59,7 +59,7 @@ struct PhoneRoutinesView: View {
     }
 }
 
-private struct RoutineEditor: View {
+struct RoutineEditor: View {
     private struct DraftBlock: Identifiable {
         let id = UUID()
         var value: WorkoutBlock
@@ -92,6 +92,11 @@ private struct RoutineEditor: View {
                     }
                 }
                 Section("Exercises") {
+                    if blocks.count > WorkoutRoutine.maximumBlocks {
+                        Text("Keep up to \(WorkoutRoutine.maximumBlocks) blocks to save this routine.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     ForEach($blocks) { $block in
                         DisclosureGroup {
                             Picker("Exercise", selection: $block.value.exercise) {
@@ -141,7 +146,7 @@ private struct RoutineEditor: View {
                     Label(message, systemImage: "exclamationmark.circle")
                 }
             }
-            .navigationTitle(original.name.isEmpty ? "New Routine" : "Edit Routine")
+            .navigationTitle(model.routines.contains { $0.id == original.id } ? "Edit Routine" : "New Routine")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

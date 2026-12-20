@@ -142,6 +142,10 @@ struct WatchWorkoutView: View {
 
     private var home: some View {
         Group {
+            let previous = model.lastWorkoutToRepeat
+            if let previous {
+                repeatWorkoutButton(previous)
+            }
             if !model.routines.isEmpty {
                 Picker("Workout", selection: $model.selectedRoutineID) {
                     Text("Quick Workout").tag(nil as UUID?)
@@ -172,9 +176,12 @@ struct WatchWorkoutView: View {
                 .disabled(model.busy)
                 quickWorkoutOptions
             }
-            Button("Start Workout", systemImage: "play.fill") { model.prepare() }
-                .buttonStyle(.borderedProminent)
-                .disabled(model.busy)
+            let start = Button("Start Workout", systemImage: "play.fill") { model.prepare() }.disabled(model.busy)
+            if previous == nil {
+                start.buttonStyle(.borderedProminent)
+            } else {
+                start
+            }
             if model.busy { ProgressView("Preparing…") }
             Button("How to", systemImage: "book") { showGuide = true }
                 .disabled(model.busy)
@@ -212,6 +219,28 @@ struct WatchWorkoutView: View {
                 .disabled(model.busy)
             #endif
         }
+    }
+
+    private func repeatWorkoutButton(_ workout: WorkoutSummary) -> some View {
+        let blocks = workout.repeatBlocks
+        let setCount = blocks.reduce(0) { $0 + $1.sets }
+        return Button {
+            model.repeatLastWorkout()
+        } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Repeat Last Workout").font(.footnote.weight(.semibold))
+                    Text("\(workout.displayName) · \(WorkoutDisplay.sets(setCount))").font(.caption2)
+                    if let load = blocks.first?.load {
+                        Text("First set · \(WorkoutDisplay.load(load))").font(.caption2)
+                    }
+                }
+            } icon: {
+                Image(systemName: "arrow.clockwise")
+            }
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(model.busy || setCount == 0)
     }
 
     private var quickWorkoutOptions: some View {
@@ -274,6 +303,9 @@ struct WatchWorkoutView: View {
                 restPanel
             } else {
                 workoutCount
+                if let previous = model.previousSet {
+                    lastSetLine(previous, title: "Last time")
+                }
                 if model.countsWithMotion, model.status == .running,
                    model.reps == 0, let cue = model.movementCue {
                     Text(movementInstruction(cue)).font(.caption).foregroundStyle(.secondary)
@@ -379,10 +411,10 @@ struct WatchWorkoutView: View {
                 Text("Next · \(next.name) · \(WorkoutDisplay.repetitions(target))")
                     .font(.caption.bold())
                 weightButton(model.nextLoad, slot: .next).disabled(model.busy)
-                if let last = model.lastLoadedSet(for: next, basis: model.nextLoad?.basis), let load = last.load {
-                    Text("Last workout · \(WorkoutDisplay.load(load)) × \(last.reps)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                if let previous = model.previousNextSet {
+                    lastSetLine(previous, title: "Last time")
+                } else if let last = model.lastLoadedSet(for: next, basis: model.nextLoad?.basis) {
+                    lastSetLine(last, title: "Last logged")
                 }
             }
             if model.status == .running {
@@ -399,6 +431,13 @@ struct WatchWorkoutView: View {
                     .font(.footnote)
             }
         }
+    }
+
+    private func lastSetLine(_ set: RecordedWorkoutSet, title: String) -> some View {
+        let result = set.load.map { "\(WorkoutDisplay.load($0)) × \(set.reps)" } ?? WorkoutDisplay.repetitions(set.reps)
+        return Text("\(title) · \(result)")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
     }
 
     private func weightButton(_ load: WorkoutLoad?, slot: LoadSlot) -> some View {

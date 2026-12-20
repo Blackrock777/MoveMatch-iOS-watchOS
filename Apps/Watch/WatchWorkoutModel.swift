@@ -90,6 +90,7 @@ final class WatchWorkoutModel {
     private var pendingCatalog: RoutineCatalog?
     private var preparedBlocks: [WorkoutBlock] = []
     private var preparedRoutineName: String?
+    private var preparedReferenceID: UUID?
     private let motion = MotionService()
     private let health = WorkoutHealthService()
     private let transport = WorkoutConnectivity()
@@ -143,6 +144,22 @@ final class WatchWorkoutModel {
     var load: WorkoutLoad? { run?.load }
     var status: WorkoutStatus? { run?.status }
     var countsWithMotion: Bool { run?.countsWithMotion ?? exercise.usesMotion }
+    var lastWorkoutToRepeat: WorkoutSummary? { archive?.latestRepeatableWorkout }
+
+    var previousSet: RecordedWorkoutSet? {
+        guard let run else { return nil }
+        return referenceSet(position: run.setPosition, exercise: run.exercise, basis: run.load?.basis)
+    }
+
+    var previousNextSet: RecordedWorkoutSet? {
+        guard let run, let exercise = run.nextExercise else { return nil }
+        return referenceSet(position: run.setPosition + 1, exercise: exercise, basis: run.nextLoad?.basis)
+    }
+
+    private func referenceSet(position: Int, exercise: Exercise, basis: WorkoutLoad.Basis?) -> RecordedWorkoutSet? {
+        guard let id = run?.referenceWorkoutID else { return nil }
+        return archive?.workout(id)?.referenceSet(at: position, exercise: exercise, basis: basis)
+    }
 
     func setHeartRateAlertLimit(_ limit: Int?) {
         guard screen == .home else { return }
@@ -179,12 +196,22 @@ final class WatchWorkoutModel {
     }
 
     func prepare() {
-        guard screen == .home, !busy else { return }
+        prepare(blocks: selectedRoutine?.blocks ?? [manualBlock], routineName: selectedRoutine?.name)
+    }
+
+    func repeatLastWorkout() {
+        guard let previous = lastWorkoutToRepeat else { return }
+        prepare(blocks: previous.repeatBlocks, routineName: previous.routineName, referenceID: previous.id)
+    }
+
+    private func prepare(blocks: [WorkoutBlock], routineName: String?, referenceID: UUID? = nil) {
+        guard screen == .home, !busy, !blocks.isEmpty else { return }
         busy = true
         workoutNotice = nil
         simulated = false
-        preparedBlocks = selectedRoutine?.blocks ?? [manualBlock]
-        preparedRoutineName = selectedRoutine?.name
+        preparedBlocks = blocks
+        preparedRoutineName = routineName
+        preparedReferenceID = referenceID
         Task { @MainActor in
             do {
                 useHealth = try await health.authorize()
@@ -306,7 +333,7 @@ final class WatchWorkoutModel {
                 }
             }
             run = WorkoutRun(startedAt: date, uptime: start, blocks: preparedBlocks, routineName: preparedRoutineName,
-                             manualCounting: manualCounting)
+                             manualCounting: manualCounting, referenceWorkoutID: preparedReferenceID)
             screen = .live
             busy = false
             startTicker()
