@@ -32,36 +32,11 @@ struct PhoneRootView: View {
     private var dashboard: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Strength training")
-                        .font(.system(.largeTitle, design: .default, weight: .heavy))
-                        .accessibilityAddTraits(.isHeader)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) { dashboardActions }
-                        VStack(alignment: .leading, spacing: 10) { dashboardActions }
-                    }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { dashboardActions }
+                    VStack(alignment: .leading, spacing: 10) { dashboardActions }
                 }
-                .padding(22)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(alignment: .trailing) {
-                    Image(systemName: "dumbbell.fill")
-                        .font(.system(size: 120, weight: .light))
-                        .foregroundStyle(.cyan.opacity(0.07))
-                        .rotationEffect(.degrees(-27))
-                        .offset(x: 28, y: -16)
-                        .accessibilityHidden(true)
-                }
-                .background(Color(red: 0.062, green: 0.091, blue: 0.108))
-                .clipShape(RoundedRectangle(cornerRadius: 18))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 18)
-                        .strokeBorder(.white.opacity(0.08), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-
-                connectionCard
                 unsavedWorkout
-                activitySummary
                 storageError
                 VStack(alignment: .leading, spacing: 11) {
                     Text("Latest saved workout").font(.title3.bold()).accessibilityAddTraits(.isHeader)
@@ -69,10 +44,18 @@ struct PhoneRootView: View {
                         NavigationLink {
                             WorkoutDetails(initialWorkout: newest, model: model)
                         } label: {
-                            WorkoutRow(workout: newest, showDisclosure: true)
-                                .foregroundStyle(.primary)
-                                .padding(16)
-                                .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+                            VStack(alignment: .leading, spacing: 10) {
+                                WorkoutRow(workout: newest, showDisclosure: true)
+                                if let improvement = lastWorkoutImprovement(newest) {
+                                    Label(improvement, systemImage: "arrow.up.right")
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(.cyan)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            .foregroundStyle(.primary)
+                            .padding(16)
+                            .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
                         }
                         .buttonStyle(.plain)
                     } else {
@@ -80,6 +63,8 @@ struct PhoneRootView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                connectionCard
+                activitySummary
             }
             .padding()
             .frame(maxWidth: 620)
@@ -91,6 +76,27 @@ struct PhoneRootView: View {
                 .labelStyle(.iconOnly)
         }
         .sheet(isPresented: $showPrivacy) { PrivacyView() }
+    }
+
+    private func lastWorkoutImprovement(_ workout: WorkoutSummary) -> String? {
+        for exercise in workout.exercises {
+            guard let progress = WorkoutAnalytics.strengthProgress(model.workouts, exercise: exercise),
+                  progress.latest.id == workout.id else { continue }
+            let load = progress.latest.load
+            if let previous = progress.previous.first {
+                let change = load.amount - previous.load.amount(in: load.unit)
+                if change >= 0.005 {
+                    let weight = change.formatted(.number.precision(.fractionLength(0...2)))
+                    let basis = load.basis == .perHand ? " per hand" : ""
+                    return "\(exercise.name) · \(weight) \(load.unit.symbol)\(basis) heavier for \(WorkoutDisplay.repetitions(progress.reps))"
+                }
+            }
+            if let comparison = progress.sameWeight, comparison.latest > comparison.previous {
+                let gain = WorkoutDisplay.repetitions(comparison.latest - comparison.previous)
+                return "\(exercise.name) · \(gain) more at \(WorkoutDisplay.load(load))"
+            }
+        }
+        return nil
     }
 
     @ViewBuilder
@@ -385,13 +391,16 @@ private struct WorkoutDetails: View {
     let initialWorkout: WorkoutSummary
     let model: PhoneWorkoutModel
     @State private var editingSet: RecordedWorkoutSet?
+    @State private var routineDraft: WorkoutRoutine?
 
     private var workout: WorkoutSummary {
         model.workouts.first(where: { $0.id == initialWorkout.id }) ?? initialWorkout
     }
 
     var body: some View {
-        List {
+        let repeatBlocks = workout.repeatBlocks
+        let canAddRoutine = model.routineLibrary != nil && model.routines.count < RoutineCatalog.maximumRoutines
+        return List {
             Section {
                 Label(workout.completion.title, systemImage: workout.completion == .goalReached ? "checkmark.circle.fill" : "flag.checkered")
                     .font(.headline)
@@ -401,6 +410,11 @@ private struct WorkoutDetails: View {
                     Label("Correction saved · Watch sync pending", systemImage: "applewatch")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+                if !repeatBlocks.isEmpty, canAddRoutine {
+                    Button("Save as Routine", systemImage: "list.bullet.clipboard") {
+                        routineDraft = WorkoutRoutine(name: workout.displayName, blocks: repeatBlocks)
+                    }
                 }
             }
             Section("Metrics") {
@@ -452,6 +466,9 @@ private struct WorkoutDetails: View {
             HistorySetEditor(set: set) { reps, load in
                 model.correctSet(workoutID: initialWorkout.id, position: set.position, reps: reps, load: load)
             }
+        }
+        .sheet(item: $routineDraft) { routine in
+            RoutineEditor(original: routine, model: model)
         }
         .navigationTitle(workout.displayName)
         .navigationBarTitleDisplayMode(.inline)

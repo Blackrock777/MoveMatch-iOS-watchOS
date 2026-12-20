@@ -21,6 +21,9 @@ public struct WorkoutArchive {
 
     public var workouts: [WorkoutSummary] { contents.workouts.sorted { $0.endedAt > $1.endedAt } }
     public var pending: [WorkoutSummary] { workouts.filter { contents.pending.contains($0.id) } }
+    public var latestRepeatableWorkout: WorkoutSummary? {
+        workouts.first { $0.completion != .interrupted && $0.recordedSets.contains { $0.reps > 0 } }
+    }
 
     public func contains(_ id: UUID) -> Bool { contents.workouts.contains { $0.id == id } }
     public func workout(_ id: UUID) -> WorkoutSummary? { contents.workouts.first { $0.id == id } }

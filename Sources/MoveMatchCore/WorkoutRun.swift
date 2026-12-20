@@ -9,6 +9,7 @@ public struct WorkoutRun: Codable, Sendable {
     public let id: UUID
     public let startedAt: Date
     public let routineName: String?
+    public let referenceWorkoutID: UUID?
     private let plan: [WorkoutBlock]
 
     public private(set) var reps = 0
@@ -55,11 +56,13 @@ public struct WorkoutRun: Codable, Sendable {
     }
 
     public init(id: UUID = UUID(), startedAt: Date, uptime: TimeInterval,
-                blocks: [WorkoutBlock], routineName: String? = nil, manualCounting: Bool = false) {
+                blocks: [WorkoutBlock], routineName: String? = nil, manualCounting: Bool = false,
+                referenceWorkoutID: UUID? = nil) {
         self.id = id
         self.startedAt = startedAt
         self.runningSince = uptime
         self.routineName = routineName
+        self.referenceWorkoutID = referenceWorkoutID
         let valid = blocks.filter(\.isValid)
         let plan = valid.isEmpty ? [WorkoutBlock()] : valid.flatMap { Array(repeating: $0, count: $0.sets) }
         self.plan = plan
@@ -232,7 +235,10 @@ public struct WorkoutRun: Codable, Sendable {
             id: id, exercise: plan[0].exercise, startedAt: startedAt, endedAt: endedAt, duration: accumulated,
             targetReps: plan.reduce(0) { $0 + $1.reps }, reps: performed.reduce(0) { $0 + $1.reps },
             averageHeartRate: averageHeartRate, activeEnergy: activeEnergy, completion: completion,
-            sets: performed, plannedSetCount: setCount, routineName: routineName
+            sets: performed, plannedSetCount: setCount, routineName: routineName,
+            plannedBlocks: plan.map { block in
+                .init(exercise: block.exercise, sets: 1, reps: block.reps, restSeconds: block.restSeconds, load: block.load)
+            }
         )
     }
 

@@ -75,6 +75,8 @@ public struct WorkoutSummary: Codable, Equatable, Identifiable, Sendable {
     public let completion: WorkoutCompletion
     public let sets: [RecordedWorkoutSet]?
     public let plannedSetCount: Int?
+    /// One block per planned set, captured at the start of the workout.
+    public let plannedBlocks: [WorkoutBlock]?
     public let routineName: String?
     public let correctionRevision: Int?
 
@@ -99,7 +101,8 @@ public struct WorkoutSummary: Codable, Equatable, Identifiable, Sendable {
         duration: TimeInterval, targetReps: Int, reps: Int,
         averageHeartRate: Double? = nil, activeEnergy: Double? = nil,
         completion: WorkoutCompletion, sets: [RecordedWorkoutSet]? = nil,
-        plannedSetCount: Int? = nil, routineName: String? = nil, correctionRevision: Int? = nil
+        plannedSetCount: Int? = nil, routineName: String? = nil, correctionRevision: Int? = nil,
+        plannedBlocks: [WorkoutBlock]? = nil
     ) {
         self.id = id
         self.exercise = exercise
@@ -113,6 +116,7 @@ public struct WorkoutSummary: Codable, Equatable, Identifiable, Sendable {
         self.completion = completion
         self.sets = sets
         self.plannedSetCount = plannedSetCount
+        self.plannedBlocks = plannedBlocks
         self.routineName = routineName
         self.correctionRevision = correctionRevision
     }
@@ -130,7 +134,8 @@ public struct WorkoutSummary: Codable, Equatable, Identifiable, Sendable {
         return .init(id: id, exercise: exercise, startedAt: startedAt, endedAt: endedAt, duration: duration,
                      targetReps: targetReps, reps: sets.reduce(0) { $0 + $1.reps }, averageHeartRate: averageHeartRate,
                      activeEnergy: activeEnergy, completion: result, sets: sets, plannedSetCount: plannedSetCount,
-                     routineName: routineName, correctionRevision: (correctionRevision ?? 0) + 1)
+                     routineName: routineName, correctionRevision: (correctionRevision ?? 0) + 1,
+                     plannedBlocks: plannedBlocks)
     }
 }
 
