@@ -405,3 +405,87 @@ extension WorkoutSetTests {
         XCTAssertEqual(reopened.pending.count, 2)
     }
 }
+
+extension WorkoutSetTests {
+    func testOnePairDraftUsesActualDumbbellCountAndRoundTrips() throws {
+        for unit in WorkoutLoad.Unit.allCases {
+            let routine = try XCTUnwrap(WorkoutRoutine.onePair(amount: 7.5, unit: unit, sets: 2))
+            XCTAssertEqual(routine.blocks.map(\.exercise), [.gobletSquat, .dumbbellFloorPress, .bentOverRow])
+            XCTAssertEqual(routine.blocks.compactMap { $0.load?.basis }, [.total, .perHand, .perHand])
+            XCTAssertTrue(routine.blocks.allSatisfy { $0.load?.amount == 7.5 && $0.load?.unit == unit })
+            let catalog = RoutineCatalog(routines: [routine])
+            XCTAssertEqual(try JSONDecoder().decode(RoutineCatalog.self, from: JSONEncoder().encode(catalog)), catalog)
+        }
+        XCTAssertNil(WorkoutRoutine.onePair(amount: 0, unit: .kilograms, sets: 2))
+        XCTAssertNil(WorkoutRoutine.onePair(amount: .infinity, unit: .kilograms, sets: 2))
+        XCTAssertNil(WorkoutRoutine.onePair(amount: 5, unit: .pounds, sets: 11))
+    }
+
+    func testOnePairFullWorkoutAllowsCorrectionsAndNeverInventsSensorReps() throws {
+        let routine = try XCTUnwrap(WorkoutRoutine.onePair(amount: 5, unit: .kilograms, sets: 2))
+        var run = WorkoutRun(startedAt: .now, uptime: 0, blocks: routine.blocks)
+        XCTAssertEqual(run.setCount, 6)
+        for index in 0..<6 {
+            XCTAssertFalse(run.countsWithMotion)
+            XCTAssertFalse(run.recordRep())
+            XCTAssertTrue(run.logManualTarget())
+            XCTAssertFalse(run.logManualTarget())
+            XCTAssertEqual(run.reps, 8)
+            if index == 1 { run.adjustReps(by: -1) }
+            if !run.isFinalSet {
+                XCTAssertTrue(run.finishSet(at: Double(index)))
+                XCTAssertFalse(run.logManualTarget())
+                run.skipRest()
+                run.beginNextSet()
+            }
+        }
+        run.finish(at: .now, uptime: 80)
+        let summary = try XCTUnwrap(run.complete(averageHeartRate: nil, activeEnergy: nil))
+        XCTAssertEqual(summary.reps, 47)
+        XCTAssertEqual(summary.completion, .belowGoal)
+        XCTAssertTrue(summary.recordedSets.allSatisfy { $0.sensorReps == nil })
+        XCTAssertEqual(summary.repeatBlocks, routine.blocks)
+    }
+
+    func testManualEntryRespectsModePauseAndPartialCount() {
+        var run = WorkoutRun(startedAt: .now, uptime: 0, targetReps: 10)
+        XCTAssertFalse(run.logManualTarget())
+        XCTAssertTrue(run.useManualCounting())
+        run.pause(at: 1)
+        XCTAssertFalse(run.logManualTarget())
+        run.resume(at: 2)
+        run.adjustReps(by: 1)
+        XCTAssertFalse(run.logManualTarget())
+        XCTAssertEqual(run.reps, 1)
+    }
+
+    func testSameWeightMatchesOrdinalAcrossReorderedSessions() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var archive = try WorkoutArchive(file: directory.appendingPathComponent("history.json"))
+        let weight = WorkoutLoad(amount: 10, unit: .kilograms, basis: .perHand)
+        func add(_ offset: Double, _ load: WorkoutLoad, interrupted: Bool = false) throws {
+            let date = Date(timeIntervalSince1970: offset)
+            let count = Int(offset)
+            try archive.insert(.init(id: UUID(), exercise: .bodyweightSquat, startedAt: date, endedAt: date,
+                                     duration: 0, targetReps: 24, reps: 15 + count,
+                                     completion: interrupted ? .interrupted : .belowGoal, sets: [
+                .init(position: 1, exercise: .bodyweightSquat, targetReps: 8, reps: 8),
+                .init(position: 2, exercise: .bentOverRow, targetReps: 8, reps: count, load: load),
+                .init(position: 3, exercise: .bentOverRow, targetReps: 8, reps: 7, load: load)
+            ]))
+        }
+        try add(9, weight)
+        try add(6, weight)
+        try add(10, weight, interrupted: true)
+        try add(11, .init(amount: 10, unit: .kilograms, basis: .total))
+        try add(12, .init(amount: 15, unit: .kilograms, basis: .perHand))
+        var run = WorkoutRun(startedAt: .now, uptime: 0, blocks: [
+            .init(exercise: .bentOverRow, sets: 2, load: weight)
+        ])
+        XCTAssertEqual(run.comparableSet(in: archive)?.reps, 9)
+        XCTAssertEqual(run.comparableSet(in: archive, next: true)?.reps, 7)
+        run.setLoad(nil)
+        XCTAssertNil(run.comparableSet(in: archive))
+    }
+}

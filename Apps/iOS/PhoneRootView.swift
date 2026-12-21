@@ -6,6 +6,7 @@ struct PhoneRootView: View {
     let model: PhoneWorkoutModel
     @State private var tab = SectionTab.dashboard
     @State private var showPrivacy = false
+    @State private var showOnePair = false
 
     var body: some View {
         TabView(selection: $tab) {
@@ -21,7 +22,7 @@ struct PhoneRootView: View {
             NavigationStack { PhoneProgressView(workouts: model.workouts) }
                 .tabItem { Label("Progress", systemImage: "chart.bar.xaxis") }
                 .tag(SectionTab.progress)
-            NavigationStack { PhoneRoutinesView(model: model) }
+            NavigationStack { PhoneRoutinesView(model: model, showOnePair: $showOnePair) }
                 .tabItem { Label("Routines", systemImage: "list.bullet.clipboard") }
                 .tag(SectionTab.routines)
         }
@@ -39,8 +40,8 @@ struct PhoneRootView: View {
                 unsavedWorkout
                 storageError
                 VStack(alignment: .leading, spacing: 11) {
-                    Text("Latest saved workout").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                     if let newest = model.latest {
+                        Text("Latest saved workout").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                         NavigationLink {
                             WorkoutDetails(initialWorkout: newest, model: model)
                         } label: {
@@ -58,13 +59,12 @@ struct PhoneRootView: View {
                             .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
                         }
                         .buttonStyle(.plain)
-                    } else {
-                        Label("Your completed workouts will appear here.", systemImage: "clock")
-                            .foregroundStyle(.secondary)
+                    } else if model.live == nil, model.routineLibrary != nil {
+                        firstWorkout
                     }
                 }
                 connectionCard
-                activitySummary
+                if model.latest != nil { activitySummary }
             }
             .padding()
             .frame(maxWidth: 620)
@@ -76,6 +76,27 @@ struct PhoneRootView: View {
                 .labelStyle(.iconOnly)
         }
         .sheet(isPresented: $showPrivacy) { PrivacyView() }
+    }
+
+    private var firstWorkout: some View {
+        let start = model.routines.isEmpty
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(start ? "One pair, no bench" : "Your first workout")
+                .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text(start
+                 ? "Enter the weight of one dumbbell to build a squat, press and row routine for your Watch."
+                 : "Open MoveMatch on your Watch and choose a synced routine. Your finished sets will appear here.")
+                .foregroundStyle(.secondary)
+            Button(start ? "Build my routine" : "View routines", systemImage: "dumbbell.fill") {
+                showOnePair = start
+                tab = .routines
+            }
+            .buttonStyle(.borderedProminent)
+            .foregroundStyle(.black)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(.cyan.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
     }
 
     private func lastWorkoutImprovement(_ workout: WorkoutSummary) -> String? {

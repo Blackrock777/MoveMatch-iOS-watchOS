@@ -24,9 +24,10 @@ struct ExerciseAnimation: View {
             case .bicepCurl, .frontRaise: standingSide(in: drawing)
             case .lateralRaise: lateral(in: drawing)
             case .tricepsKickback: kickback(in: drawing)
-            case .bodyweightSquat: squat(in: drawing)
+            case .bodyweightSquat, .gobletSquat: squat(in: drawing)
             case .dumbbellShoulderPress: shoulderPress(in: drawing)
-            case .singleArmDumbbellRow: row(in: drawing)
+            case .singleArmDumbbellRow, .bentOverRow: row(in: drawing)
+            case .dumbbellFloorPress: floorPress(in: drawing)
             }
         }
         .aspectRatio(1.13, contentMode: .fit)
@@ -96,11 +97,33 @@ struct ExerciseAnimation: View {
         let knee = point((ankle.x + hip.x) / 2 + y / distance * bend,
                          (ankle.y + hip.y) / 2 - x / distance * bend)
         leg([hip, knee, ankle, point(0.65, 0.89)], in: context, color: active)
+        if exercise == .gobletSquat {
+            let elbow = point(shoulder.x + 0.045, shoulder.y + 0.135)
+            let wrist = point(shoulder.x + 0.118, shoulder.y + 0.045)
+            arm([shoulder, elbow, wrist], weightAngle: .pi / 2, in: context)
+        } else {
+            squatReach(from: shoulder, in: context)
+        }
+        person(torso: [hip, shoulder, point(shoulder.x + 0.013, shoulder.y - 0.047)],
+               head: point(shoulder.x + 0.034, shoulder.y - 0.103), in: context)
+    }
+
+    private func squatReach(from shoulder: CGPoint, in context: GraphicsContext) {
         let elbow = endpoint(shoulder, length: 0.140, angle: radians(from: 76, to: 2))
         let wrist = endpoint(elbow, length: 0.128, angle: radians(from: 70, to: -12))
         stroke([shoulder, elbow, wrist], in: context, color: farSide, width: 0.039)
-        person(torso: [hip, shoulder, point(shoulder.x + 0.013, shoulder.y - 0.047)],
-               head: point(shoulder.x + 0.034, shoulder.y - 0.103), in: context)
+    }
+
+    // End-on view keeps the elbows and both weights visible throughout the press.
+    private func floorPress(in context: GraphicsContext) {
+        let center = point(0.5, 0.85)
+        person(torso: [point(0.36, 0.85), point(0.64, 0.85)], head: point(0.5, 0.83), in: context)
+        for side in [-1.0, 1.0] {
+            let shoulder = point(center.x + side * 0.14, center.y)
+            let elbow = endpoint(shoulder, length: 0.19, angle: radians(from: 7, to: -90), direction: side)
+            let wrist = point(elbow.x, elbow.y - 0.18)
+            arm([shoulder, elbow, wrist], weightAngle: 0, in: context)
+        }
     }
 
     private func shoulderPress(in context: GraphicsContext) {
@@ -123,11 +146,13 @@ struct ExerciseAnimation: View {
         let shoulder = point(0.62, 0.41)
         person(torso: [hip, shoulder, point(0.68, 0.39)], head: point(0.74, 0.35), in: context)
         leg([hip, point(0.47, 0.70), point(0.42, 0.87), point(0.50, 0.89)], in: context, color: silhouette)
-        stroke([point(0.67, 0.68), point(0.89, 0.68)], in: context, color: farSide, width: 0.025)
-        stroke([point(0.78, 0.69), point(0.78, 0.90)], in: context, color: farSide, width: 0.02)
-        stroke([shoulder, point(0.71, 0.55), point(0.76, 0.67)], in: context, color: farSide, width: 0.039)
+        if exercise == .singleArmDumbbellRow {
+            stroke([point(0.67, 0.68), point(0.89, 0.68)], in: context, color: farSide, width: 0.025)
+            stroke([point(0.78, 0.69), point(0.78, 0.90)], in: context, color: farSide, width: 0.02)
+            stroke([shoulder, point(0.71, 0.55), point(0.76, 0.67)], in: context, color: farSide, width: 0.039)
+        }
         let elbow = endpoint(shoulder, length: 0.14, angle: radians(from: 90, to: 160))
-        let wrist = endpoint(elbow, length: 0.135, angle: radians(from: 90, to: 116))
+        let wrist = endpoint(elbow, length: 0.135, angle: radians(from: 90, to: exercise == .bentOverRow ? 78 : 116))
         arm([shoulder, elbow, wrist], weightAngle: 0, in: context)
     }
 

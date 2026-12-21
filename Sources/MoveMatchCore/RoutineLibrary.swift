@@ -95,3 +95,17 @@ public struct RoutineLibrary {
         catalog = replacement
     }
 }
+
+public extension WorkoutRoutine {
+    /// One physical dumbbell for the squat, two for the press and row.
+    static func onePair(amount: Double, unit: WorkoutLoad.Unit, sets: Int) -> Self? {
+        let single = WorkoutLoad(amount: amount, unit: unit, basis: .total)
+        let pair = WorkoutLoad(amount: amount, unit: unit, basis: .perHand)
+        let draft = Self(name: "One Pair", blocks: [
+            .init(exercise: .gobletSquat, sets: sets, reps: 8, load: single),
+            .init(exercise: .dumbbellFloorPress, sets: sets, reps: 8, load: pair),
+            .init(exercise: .bentOverRow, sets: sets, reps: 8, load: pair)
+        ])
+        return draft.isValid ? draft : nil
+    }
+}

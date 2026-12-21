@@ -95,6 +95,24 @@ public struct WorkoutRun: Codable, Sendable {
             && sequence < UInt64.max - 64
     }
 
+    /// Manual entry is explicit and never overwrites a partial count.
+    public mutating func logManualTarget() -> Bool {
+        guard status == .running, phase == .lifting, !countsWithMotion, reps == 0 else { return false }
+        reps = targetReps
+        let firstCrossing = !celebratedGoal
+        celebratedGoal = true
+        return firstCrossing
+    }
+
+    /// Match by exercise ordinal, even if the lifter rearranged the routine.
+    public func comparableSet(in archive: WorkoutArchive, next: Bool = false) -> RecordedWorkoutSet? {
+        let index = setIndex + (next ? 1 : 0)
+        guard plan.indices.contains(index), let weight = next ? nextLoad : load else { return nil }
+        let movement = plan[index].exercise
+        let ordinal = plan.prefix(index).filter { $0.exercise == movement }.count
+        return archive.comparableSet(exercise: movement, ordinal: ordinal, load: weight)
+    }
+
     /// True only on the first goal crossing in each set, for haptic feedback.
     public mutating func recordRep(at _: TimeInterval = 0) -> Bool {
         guard status == .running, phase == .lifting, countsWithMotion else { return false }

@@ -73,3 +73,9 @@ The optional Watch heart-rate reminder uses the newest sample’s HealthKit time
 ## Adding another exercise
 
 First describe a specific variant, collect labelled physical traces and record confusable movements. Check what the wrist can observe and write test traces with invalid examples. Only then add another calibration profile and detector. See the [future exercise evaluation and ML roadmap](Docs/ML-ROADMAP.md).
+
+## Comparing fixed weights
+
+The One Pair builder creates ordinary workout blocks. A 6 kg pair means 6 kg total for a goblet squat using one dumbbell and 6 kg per hand for a floor press. The Watch looks for the same exercise and set number within that exercise, so moving rows earlier does not turn a second row set into a comparison with a squat. It compares normalized mass within one gram and keeps total and per-hand entries separate. Interrupted sessions and zero counts are excluded. Explicit Repeat Workout still compares against the chosen session.
+
+Manual target entry only works on an empty, running manual set. The user can adjust the result before finishing. These entries never become sensor detections. See the [paired-device test](Docs/ONE-PAIR.md).

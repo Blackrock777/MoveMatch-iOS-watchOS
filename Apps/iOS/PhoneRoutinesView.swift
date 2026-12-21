@@ -3,21 +3,64 @@ import SwiftUI
 
 struct PhoneRoutinesView: View {
     let model: PhoneWorkoutModel
+    @Binding var showOnePair: Bool
     @State private var draft: WorkoutRoutine?
+    @State private var amount = ""
+    @State private var unit = WorkoutLoad.Unit.kilograms
+    @State private var sets = 2
+
+    private var canCreate: Bool {
+        model.routineLibrary != nil && model.routines.count < RoutineCatalog.maximumRoutines
+    }
+
+    private var onePair: WorkoutRoutine? {
+        guard let value = try? Double(amount, format: .number.grouping(.never), lenient: false) else { return nil }
+        return .onePair(amount: value, unit: unit, sets: sets)
+    }
 
     var body: some View {
         List {
             if let message = model.routineNotice {
                 Label(message, systemImage: "exclamationmark.circle").font(.footnote)
             }
-            if model.routines.isEmpty {
-                ContentUnavailableView(
-                    "No routines yet", systemImage: "list.bullet.clipboard",
-                    description: Text("Build a routine here, then select it on Apple Watch after it syncs.")
-                )
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-            } else {
+            if canCreate {
+                Section {
+                    DisclosureGroup(isExpanded: $showOnePair) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            TextField("Weight per dumbbell", text: $amount)
+                                .keyboardType(.decimalPad)
+                            Picker("Unit", selection: $unit) {
+                                ForEach(WorkoutLoad.Unit.allCases, id: \.self) { Text($0.symbol).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(maxWidth: 180)
+                        }
+                        Stepper("Sets per exercise · \(sets)", value: $sets, in: WorkoutBlock.setRange)
+                        Text("Hold one dumbbell for squats and both for presses and rows. The draft uses 8 reps and 60 seconds of rest. Edit or remove any exercise before saving.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        if !amount.isEmpty && onePair == nil {
+                            Text("Enter a weight from 0.25 to 1,000 without thousands separators.").font(.footnote)
+                        }
+                        Button("Review \(sets * 3) sets", systemImage: "list.bullet.clipboard") {
+                            draft = onePair
+                        }
+                        .disabled(onePair == nil)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Label("One pair, no bench", systemImage: "dumbbell.fill").font(.headline)
+                            Text("Goblet squat, floor press and bent-over row")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("Quick start")
+                } footer: {
+                    if model.routines.isEmpty {
+                        Text("Save a routine here to use it offline after it syncs to your Watch. Tap + to build your own.")
+                    }
+                }
+            }
+            if !model.routines.isEmpty {
                 Section {
                     ForEach(model.routines) { routine in
                         Button {
@@ -51,7 +94,7 @@ struct PhoneRoutinesView: View {
             Button("New Routine", systemImage: "plus") {
                 draft = WorkoutRoutine(name: "", blocks: [.init()])
             }
-            .disabled(model.routineLibrary == nil || model.routines.count >= RoutineCatalog.maximumRoutines)
+            .disabled(!canCreate)
         }
         .sheet(item: $draft) { original in
             RoutineEditor(original: original, model: model)

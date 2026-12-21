@@ -157,7 +157,11 @@ final class WatchWorkoutModel {
     }
 
     private func referenceSet(position: Int, exercise: Exercise, basis: WorkoutLoad.Basis?) -> RecordedWorkoutSet? {
-        guard let id = run?.referenceWorkoutID else { return nil }
+        guard let run else { return nil }
+        guard let id = run.referenceWorkoutID else {
+            guard let archive else { return nil }
+            return run.comparableSet(in: archive, next: position > run.setPosition)
+        }
         return archive?.workout(id)?.referenceSet(at: position, exercise: exercise, basis: basis)
     }
 
@@ -398,6 +402,13 @@ final class WatchWorkoutModel {
         } else {
             beginTracking()
         }
+    }
+
+    var comparisonTitle: String { run?.referenceWorkoutID == nil ? "Same weight" : "Last time" }
+
+    func logManualTarget() {
+        guard !busy, let reachedGoal = run?.logManualTarget() else { return }
+        didChangeReps(reachedGoal: reachedGoal)
     }
 
     func correctReps(by change: Int) {
