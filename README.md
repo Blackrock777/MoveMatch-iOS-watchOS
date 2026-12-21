@@ -2,6 +2,14 @@
 
 MoveMatch is a native iPhone and Apple Watch gym assistant for Apple Developer Academy Challenge 3. The Watch counts repetitions, manages sets and rest, and runs routines offline. The iPhone shows live progress, workout history and activity charts.
 
+## The idea
+
+I built MoveMatch for lifters who repeat a small set of dumbbell workouts and want to leave their phone in their bag. The Watch helps count reps and shows what you lifted last time. The iPhone keeps the workout history and lets you compare sessions by reps and weight.
+
+[Project overview](Docs/PROJECT-OVERVIEW.md) · [TestFlight beta, listed as MoveCatch](https://testflight.apple.com/join/7uNKxnfq)
+
+![MoveMatch Bento board with the iPhone exercise guide, Apple Watch workout screen, project learning goal and TestFlight QR code](Docs/movematch-bento.png)
+
 ## Features
 
 - Choose Bicep Curl, Lateral Raise, Front Raise or Triceps Kickback for calibrated Watch counting. Log Bodyweight Squats, Dumbbell Shoulder Presses and Single-Arm Dumbbell Rows manually. **Recalibrate** on Watch after a grip or wrist change to keep logging the same set.
