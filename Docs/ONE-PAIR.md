@@ -25,3 +25,13 @@ Apple Watch owners training at home with a fixed pair of dumbbells, limited floo
 Recruit ten people who already own a pair and an Apple Watch. Observe the first setup without coaching. Ask them to use the app for two weeks. Collect feedback with consent and leave health data on-device. Record time to first saved routine, edits after logging, failed syncs and how many people voluntarily complete a third session. Ask what they used before and why they switched back.
 
 A proposed threshold is six of ten returning for a third workout and no lost sessions. If people return, offer a paid pilot for additional equipment-specific plans and progression tools. Keep basic logging, corrections and history free. If they stop because of an incorrect count or missing session, fix that before adding a paywall.
+
+## Progress without heavier dumbbells
+
+1. Open a saved routine on iPhone and select **Progress at the same weight**. To start from a finished workout, use **History → Save as Routine**. Review any manual rep corrections first.
+2. Compare the last two matching sessions for each exercise. With two sets of eight, 9 and 7 still misses the second target. Two results of 8 and 8 unlock alternatives. Older sessions without a recorded plan, unfinished sessions and interrupted workouts are excluded.
+3. Choose one change for each eligible exercise. Keep the target, add one rep to each set, add one set, lower for three seconds or pause for one second at the bottom. The last two choices are planned variations. The Watch shows the cue and does not verify execution. A cue can also be set or cleared directly in the editor.
+4. Tap **Apply to draft**. Check the revised targets, then **Save**. Cancel discards the draft. Wait for **Available on Apple Watch** and choose the saved routine. **Repeat Workout** replays the original plan.
+5. On Watch, check the selected cue before lifting and in the next-set preview. Confirm that History shows the planned cue after sync. Older Watch versions can ignore cues, so update both apps.
+
+The comparison uses logged weight, load basis, exercise, sets, reps, scheduled rest and planned tempo. It does not evaluate effort, form, pain or readiness. A different target needs its own matching history. Repeated blocks of one exercise require manual editing because their roles may differ.

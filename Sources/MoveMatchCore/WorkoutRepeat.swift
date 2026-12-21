@@ -29,7 +29,8 @@ public extension WorkoutSummary {
 
         return sets.reduce(into: [WorkoutBlock]()) { blocks, set in
             if let last = blocks.last, last.exercise == set.exercise, last.reps == set.reps,
-               last.restSeconds == set.restSeconds, last.load == set.load, last.sets < WorkoutBlock.setRange.upperBound {
+               last.restSeconds == set.restSeconds, last.load == set.load,
+               last.tempo == set.tempo, last.sets < WorkoutBlock.setRange.upperBound {
                 blocks[blocks.count - 1].sets += 1
             } else {
                 blocks.append(set)

@@ -489,3 +489,123 @@ extension WorkoutSetTests {
         XCTAssertNil(run.comparableSet(in: archive))
     }
 }
+
+final class FixedWeightProgressionTests: XCTestCase {
+    private let load = WorkoutLoad(amount: 5, unit: .kilograms, basis: .perHand)
+    private var block: WorkoutBlock { .init(exercise: .bentOverRow, sets: 2, reps: 8, load: load) }
+
+    private func session(_ time: Double, reps: [Int] = [8, 8], target: WorkoutBlock? = nil,
+                         interrupted: Bool = false) throws -> WorkoutSummary {
+        let start = Date(timeIntervalSince1970: time)
+        var run = WorkoutRun(startedAt: start, uptime: 0, blocks: [target ?? block])
+        for (index, count) in reps.enumerated() {
+            if index > 0 {
+                XCTAssertTrue(run.finishSet(at: 1))
+                run.skipRest()
+                run.beginNextSet()
+            }
+            for _ in 0..<count { run.adjustReps(by: 1) }
+        }
+        run.finish(at: start.addingTimeInterval(10), uptime: 10, interrupted: interrupted)
+        return try XCTUnwrap(run.complete(averageHeartRate: nil, activeEnergy: nil))
+    }
+
+    private func review(_ workouts: [WorkoutSummary]) throws -> FixedWeightProgression {
+        let plan = WorkoutRoutine(name: "Rows", blocks: [block])
+        return try XCTUnwrap(FixedWeightProgression.review(plan, history: workouts).first)
+    }
+
+    func testTwoDistinctSuccessesOfferIndependentChangesAtSameLoad() throws {
+        let result = try review([session(1), session(2, reps: [9, 8])])
+        XCTAssertTrue(result.ready)
+        XCTAssertEqual(result.latest, [9, 8])
+        XCTAssertEqual(result.previous, [8, 8])
+        XCTAssertEqual(result.applying(.addRep).reps, 9)
+        XCTAssertEqual(result.applying(.addSet).sets, 3)
+        XCTAssertEqual(result.applying(.controlled).tempo, .controlled)
+        XCTAssertEqual(result.applying(.paused).tempo, .paused)
+        for option in result.options {
+            XCTAssertEqual(result.applying(option).load, load)
+            XCTAssertEqual(result.applying(option).restSeconds, block.restSeconds)
+        }
+    }
+
+    func testMissesBlockProgressionEvenWhenTotalRepsMeetTarget() throws {
+        let result = try review([session(2), session(3, reps: [10, 6]), session(1)])
+        XCTAssertEqual(result.options, [.repeatPlan])
+        XCTAssertEqual(result.applying(.addRep), block)
+    }
+
+    func testExcludeDuplicateInterruptedIncompleteAndZeroSets() throws {
+        let good = try session(1)
+        let result = try review([good, good, session(2, interrupted: true), session(3, reps: [8]), session(4, reps: [8, 0])])
+        XCTAssertFalse(result.ready)
+        XCTAssertTrue(result.previous.isEmpty)
+    }
+
+    func testChangedBasisMassRestTempoAndTargetAreSeparate() throws {
+        var variants = Array(repeating: block, count: 5)
+        variants[0].load?.basis = .total
+        variants[1].load?.unit = .pounds
+        variants[2].restSeconds = 15
+        variants[3].tempo = .controlled
+        variants[4].reps = 7
+        let result = try review(variants.map { try session(1, target: $0) })
+        XCTAssertTrue(result.latest.isEmpty)
+        var pounds = block
+        pounds.load = .init(amount: load.amount(in: .pounds), unit: .pounds, basis: .perHand)
+        XCTAssertTrue(try review([session(1), session(2, target: pounds)]).ready)
+    }
+
+    func testTempoPersistsThroughRepeatArchiveAndWatchTransition() throws {
+        var slow = block
+        slow.sets = 1
+        slow.tempo = .controlled
+        var paused = slow
+        paused.tempo = .paused
+        let blocks = [slow, paused]
+        var run = WorkoutRun(startedAt: .now, uptime: 0, blocks: blocks)
+        XCTAssertEqual(run.tempo, .controlled)
+        XCTAssertEqual(run.nextTempo, .paused)
+        XCTAssertTrue(run.logManualTarget())
+        XCTAssertTrue(run.finishSet(at: 1))
+        run.skipRest()
+        run.beginNextSet()
+        XCTAssertEqual(run.tempo, .paused)
+        XCTAssertNil(run.nextTempo)
+        XCTAssertTrue(run.logManualTarget())
+        run.finish(at: .now, uptime: 100)
+        let summary = try XCTUnwrap(run.complete(averageHeartRate: nil, activeEnergy: nil))
+        let decoded = try JSONDecoder().decode(WorkoutSummary.self, from: JSONEncoder().encode(summary))
+        XCTAssertEqual(decoded.repeatBlocks, blocks)
+        let legacy = Data(#"{"exercise":"bentOverRow","sets":2,"reps":8,"restSeconds":60}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(WorkoutBlock.self, from: legacy).tempo)
+    }
+
+    func testWatchDoesNotCompareDifferentTempoPlans() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var archive = try WorkoutArchive(file: folder.appendingPathComponent("history.json"))
+        var slow = block
+        slow.tempo = .controlled
+        try archive.insert(session(1, target: slow))
+        let ordinary = WorkoutRun(startedAt: .now, uptime: 0, blocks: [block])
+        let controlled = WorkoutRun(startedAt: .now, uptime: 0, blocks: [slow])
+        XCTAssertNil(ordinary.comparableSet(in: archive))
+        XCTAssertEqual(controlled.comparableSet(in: archive)?.reps, 8)
+    }
+
+    func testRepeatedExerciseAndPlanLimits() throws {
+        let duplicate = WorkoutRoutine(name: "Rows", blocks: [block, block])
+        XCTAssertTrue(try FixedWeightProgression.review(duplicate, history: [session(1), session(2)]).allSatisfy { !$0.ready })
+        var maxed = block
+        maxed.sets = 10
+        maxed.reps = 50
+        maxed.tempo = .controlled
+        let plan = WorkoutRoutine(name: "Limit", blocks: [maxed])
+        let history = try [1.0, 2.0].map { try session($0, reps: Array(repeating: 50, count: 10), target: maxed) }
+        let result = try XCTUnwrap(FixedWeightProgression.review(plan, history: history).first)
+        XCTAssertTrue(result.ready)
+        XCTAssertEqual(result.options, [.repeatPlan])
+    }
+}

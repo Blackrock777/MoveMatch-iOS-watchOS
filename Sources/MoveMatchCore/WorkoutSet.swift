@@ -42,14 +42,16 @@ public struct WorkoutBlock: Codable, Equatable, Sendable {
     public var reps: Int
     public var restSeconds: Int
     public var load: WorkoutLoad?
+    public var tempo: RepTempo?
 
     public init(exercise: Exercise = .bicepCurl, sets: Int = 1, reps: Int = 10, restSeconds: Int = 60,
-                load: WorkoutLoad? = nil) {
+                load: WorkoutLoad? = nil, tempo: RepTempo? = nil) {
         self.exercise = exercise
         self.sets = sets
         self.reps = reps
         self.restSeconds = restSeconds
         self.load = load
+        self.tempo = tempo
     }
 
     public var isValid: Bool {

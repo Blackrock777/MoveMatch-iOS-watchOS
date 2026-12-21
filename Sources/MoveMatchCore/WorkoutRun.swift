@@ -32,6 +32,8 @@ public struct WorkoutRun: Codable, Sendable {
     private var wasInterrupted = false
 
     public var exercise: Exercise { plan[setIndex].exercise }
+    public var tempo: RepTempo? { plan[setIndex].tempo }
+    public var nextTempo: RepTempo? { isFinalSet ? nil : plan[setIndex + 1].tempo }
     public var targetReps: Int { plan[setIndex].reps }
     public var setPosition: Int { setIndex + 1 }
     public var setCount: Int { plan.count }
@@ -110,7 +112,7 @@ public struct WorkoutRun: Codable, Sendable {
         guard plan.indices.contains(index), let weight = next ? nextLoad : load else { return nil }
         let movement = plan[index].exercise
         let ordinal = plan.prefix(index).filter { $0.exercise == movement }.count
-        return archive.comparableSet(exercise: movement, ordinal: ordinal, load: weight)
+        return archive.comparableSet(exercise: movement, ordinal: ordinal, load: weight, tempo: plan[index].tempo)
     }
 
     /// True only on the first goal crossing in each set, for haptic feedback.
@@ -255,7 +257,8 @@ public struct WorkoutRun: Codable, Sendable {
             averageHeartRate: averageHeartRate, activeEnergy: activeEnergy, completion: completion,
             sets: performed, plannedSetCount: setCount, routineName: routineName,
             plannedBlocks: plan.map { block in
-                .init(exercise: block.exercise, sets: 1, reps: block.reps, restSeconds: block.restSeconds, load: block.load)
+                .init(exercise: block.exercise, sets: 1, reps: block.reps, restSeconds: block.restSeconds,
+                      load: block.load, tempo: block.tempo)
             }
         )
     }

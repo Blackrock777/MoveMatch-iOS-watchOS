@@ -12,6 +12,8 @@ I built MoveMatch for lifters who repeat a small set of dumbbell workouts and wa
 
 ## Features
 
+- **Progress at the same weight** in the iPhone routine editor compares your latest two matching sessions. Hit each set target twice to choose an extra rep per set, an extra set or a tempo cue. Review the draft before saving. [How to try it on Watch](Docs/ONE-PAIR.md#progress-without-heavier-dumbbells)
+
 - **One pair, no bench** builds an editable goblet squat, dumbbell floor press and bent-over row routine from the weight of one dumbbell. Open **Routines** on iPhone. Update both devices before syncing these new exercises. [Product review and test walkthrough](Docs/ONE-PAIR.md)
 - For any manual exercise, tap **Log 8** on an empty set with a target of eight, adjust the count and finish the set. Watch shows the last matching set at the same weight when available, even after reordering exercises.
 

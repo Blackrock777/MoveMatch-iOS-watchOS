@@ -457,6 +457,10 @@ private struct WorkoutDetails: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Set \(set.position) · \(set.exercise.selectionTitle)").font(.headline)
                                 Text("\(set.reps) of \(WorkoutDisplay.repetitions(set.targetReps))").foregroundStyle(.secondary)
+                                if let plan = workout.plannedBlocks, set.position > 0, set.position <= plan.count,
+                                   let tempo = plan[set.position - 1].tempo {
+                                    Text("Planned · \(tempo.cue)").font(.caption)
+                                }
                                 if let load = set.load {
                                     Label(WorkoutDisplay.load(load), systemImage: "scalemass")
                                         .font(.subheadline)
