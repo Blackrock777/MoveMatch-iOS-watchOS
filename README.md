@@ -4,7 +4,7 @@ MoveMatch is a native iPhone and Apple Watch gym assistant for Apple Developer A
 
 ## Features
 
-- Choose Bicep Curl, Lateral Raise, Front Raise or Triceps Kickback for Watch-assisted counting. The raises and kickback are experimental. Log Bodyweight Squats, Dumbbell Shoulder Presses and Single-Arm Dumbbell Rows manually.
+- Choose Bicep Curl, Lateral Raise, Front Raise or Triceps Kickback for calibrated Watch counting. Log Bodyweight Squats, Dumbbell Shoulder Presses and Single-Arm Dumbbell Rows manually. **Recalibrate** on Watch after a grip or wrist change to keep logging the same set.
 - Open **Today → Exercise Guide** for original offline demonstrations with playback, pose controls and written cues. Open a synced set’s **Compare Rep Count** to compare raw Watch detections with an independent hand tally. [Exercise testing guide](Docs/EXERCISE-VALIDATION.md)
 - Configure sets, reps and rest for a quick workout. The Watch gives a goal haptic and keeps counting. Tap **Done Set** when you put the weight down to start rest, even if you finished below your target. Skip rest, add 15 seconds, or start the next set when ready.
 - Correct the count with minus and plus. Tap **Resume This Set** to return from rest. Use **Count Manually** during calibration or a set to switch to manual logging.
@@ -17,7 +17,7 @@ MoveMatch is a native iPhone and Apple Watch gym assistant for Apple Developer A
 - Build and reorder routines on iPhone. The Watch keeps its last downloaded library and copies the selected routine before starting. If the exercise changes, it asks for the new calibration before tracking.
 - Use **Dashboard**, **Live Workout**, **History**, **Progress** and **Routines** on iPhone. Charts use recorded workouts, with daily and weekly views and an exercise filter.
 - In **Progress → Strength progress**, compare the best logged weight from each session at the same exercise, rep count and load basis. Pick a rep count or let MoveMatch use a comparable set. The chart shows up to eight matching sessions. You can also see rep changes at the same weight.
-- Opt in to **Motion Insights** on Watch to see experimental per-set range, tempo, duration and partial wrist arcs in iPhone workout details.
+- Opt in to **Motion Insights** on Watch to see per-set estimates of wrist range, tempo, duration and partial arcs in iPhone workout details.
 
 ## Requirements
 
@@ -71,7 +71,7 @@ The Watch owns the active workout. It writes the completed summary and pending d
 
 ## Validation and limitations
 
-- Continuous lifts and returns are covered by synthetic tests for curls, both raises and kickbacks. Real-world curl accuracy still needs confirmation. Lateral raises, front raises, kickbacks and Motion Insights remain experimental until measured on physical hardware.
+- Continuous lifts, partial movements and abrupt sensor jumps are covered by synthetic tests. Physical accuracy across wrists, grips and tempos still needs independently counted Watch trials. [Physical validation steps](Docs/EXERCISE-VALIDATION.md)
 - The Watch senses one wrist. Grip rotation, loose fit, torso movement and exercises with similar wrist trajectories can cause missed or extra counts. Motion Insights describe wrist motion relative to your calibration.
 - Allow Apple Health workout writing for Watch background runtime. A motion-only workout pauses when the app is backgrounded. The Watch checkpoints completed reps, set changes and rest state so they can be recovered after relaunch. A rep interrupted before detection may need to be logged manually.
 - Live updates can be delayed or temporarily unavailable. The phone shows the last accepted snapshot while waiting. Queued workout delivery requires an actual paired device test. Update both apps together to exchange the new exercise and set data.

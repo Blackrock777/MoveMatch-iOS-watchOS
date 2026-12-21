@@ -22,15 +22,12 @@ public enum Exercise: String, CaseIterable, Codable, Sendable {
         case .bodyweightSquat, .dumbbellShoulderPress, .singleArmDumbbellRow: false
         }
     }
-    public var isExperimental: Bool { usesMotion && self != .bicepCurl }
-
     public var trackingLabel: String {
-        if isExperimental { return "Experimental" }
-        return usesMotion ? "Watch counting" : "Manual reps"
+        usesMotion ? "Watch counting" : "Manual reps"
     }
 
     public var selectionTitle: String {
-        self == .bicepCurl ? name : "\(name) (\(trackingLabel))"
+        usesMotion ? name : "\(name) (\(trackingLabel))"
     }
 }
 

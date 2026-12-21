@@ -203,10 +203,10 @@ struct WatchWorkoutView: View {
             if model.exercise.usesMotion || model.selectedRoutine?.blocks.contains(where: { $0.exercise.usesMotion }) == true {
                 Toggle("Motion Insights", isOn: $model.includeMotionInsights)
                     .font(.footnote)
-                    .accessibilityHint("Experimental wrist motion summaries")
+                    .accessibilityHint("Estimates wrist range and tempo")
                     .disabled(model.busy)
                 if model.includeMotionInsights {
-                    Text("Experimental · Reports wrist range and tempo.")
+                    Text("Estimates wrist range and tempo.")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }
@@ -284,7 +284,7 @@ struct WatchWorkoutView: View {
             if model.status == .paused {
                 Button("Resume", systemImage: "play.fill") { model.resume() }
             }
-            if model.isBetweenExercises {
+            if model.isCalibratingWorkout {
                 Button("Finish Workout") { confirmFinish = true }
             } else {
                 Button("Cancel", role: .cancel) { model.cancelCalibration() }
@@ -313,8 +313,8 @@ struct WatchWorkoutView: View {
                 if let previous = model.previousSet {
                     lastSetLine(previous, title: "Last time")
                 }
-                if model.countsWithMotion, model.status == .running,
-                   model.reps == 0, let cue = model.movementCue {
+                if model.countsWithMotion, model.status == .running, let cue = model.movementCue,
+                   model.reps == 0 || cue == .waitingForSamples || cue == .returnToStart || cue == .stayInArc {
                     Text(movementInstruction(cue)).font(.caption).foregroundStyle(.secondary)
                 }
                 if !model.countsWithMotion, model.status == .running {
@@ -355,6 +355,9 @@ struct WatchWorkoutView: View {
                     Button("Pause", systemImage: "pause.fill") { model.pause() }
                 }
                 if model.countsWithMotion, model.setPhase == .lifting {
+                    if model.status == .running {
+                        Button("Recalibrate", systemImage: "arrow.clockwise") { model.recalibrateCurrentSet() }
+                    }
                     Button("Count Manually", systemImage: "hand.tap") { model.useManualCounting() }
                 }
             }
@@ -508,7 +511,7 @@ struct WatchWorkoutView: View {
             WorkoutMetric(title: "Avg. heart rate", value: WorkoutDisplay.heartRate(result.averageHeartRate), symbol: "heart.fill", sensitive: true)
             WorkoutMetric(title: "Active calories", value: WorkoutDisplay.energy(result.activeEnergy), symbol: "flame", sensitive: true)
             if result.recordedSets.contains(where: { $0.movementAnalysis != nil }) {
-                Text(model.simulated ? "Synthetic motion insights" : "Experimental motion insights in iPhone history")
+                Text(model.simulated ? "Synthetic motion insights" : "Wrist motion estimates in iPhone history")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

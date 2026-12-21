@@ -366,8 +366,6 @@ private struct WorkoutRow: View {
                 Text(workout.displayName).font(.headline).foregroundStyle(.primary)
                 if workout.routineName != nil || workout.exercises.count > 1 {
                     Text(workout.exercises.map(\.selectionTitle).joined(separator: " · "))
-                } else if workout.exercise.isExperimental {
-                    Text("Experimental")
                 }
                 Text(workout.startedAt.formatted(date: .abbreviated, time: .shortened))
                 Text("\(WorkoutDisplay.sets(workout.recordedSets.count)) · \(WorkoutDisplay.repetitions(workout.reps)) · \(WorkoutDisplay.duration(workout.duration))")
@@ -553,7 +551,7 @@ private struct SetMotionInsightsView: View {
     let analysis: MovementAnalysisSummary
 
     var body: some View {
-        DisclosureGroup("Motion insights · Experimental") {
+        DisclosureGroup("Wrist motion estimates") {
             LabeledContent("Measured reps", value: analysis.measuredReps.formatted())
             LabeledContent("Partial wrist arcs", value: analysis.partialArcs.formatted())
             if let duration = analysis.averageDuration, let rise = analysis.averageRise,

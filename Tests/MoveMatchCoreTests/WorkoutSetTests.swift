@@ -111,6 +111,22 @@ extension WorkoutSetTests {
         XCTAssertEqual(run.complete(averageHeartRate: nil, activeEnergy: nil)?.recordedSets.map(\.reps), [1])
     }
 
+    func testRecalibratingAnActiveSetKeepsBothLoggedAndDetectedReps() throws {
+        var run = WorkoutRun(startedAt: .now, uptime: 0, blocks: [.init(exercise: .lateralRaise, reps: 6)])
+        XCTAssertFalse(run.recordRep())
+        XCTAssertFalse(run.adjustReps(by: 1))
+        run.requireCalibration()
+        XCTAssertEqual(run.phase, .preparing)
+        XCTAssertFalse(run.recordRep())
+        XCTAssertEqual(run.reps, 2)
+        run.finishCalibration()
+        XCTAssertFalse(run.recordRep())
+        run.finish(at: .now, uptime: 6)
+        let set = try XCTUnwrap(run.complete(averageHeartRate: nil, activeEnergy: nil)?.recordedSets.first)
+        XCTAssertEqual(set.reps, 3)
+        XCTAssertEqual(set.sensorReps, 2)
+    }
+
     func testLoadCarriesAcrossMatchingSetsAndUsesTheNextExplicitPlan() throws {
         let planned = WorkoutLoad(amount: 8, unit: .kilograms, basis: .perHand)
         let changed = WorkoutLoad(amount: 9.25, unit: .kilograms, basis: .perHand)
