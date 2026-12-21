@@ -18,6 +18,10 @@ struct WatchWorkoutView: View {
     @State private var showDiagnostics = false
     #endif
 
+    private var canLogTarget: Bool {
+        !model.countsWithMotion && model.reps == 0
+    }
+
     private var showsSetAction: Bool {
         model.screen == .live && model.status == .running && model.setPhase == .lifting && !model.heartRateAlertActive
     }
@@ -65,7 +69,7 @@ struct WatchWorkoutView: View {
         .navigationTitle(model.screen == .live ? "Workout" : "MoveMatch")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if model.status == .paused || (model.status == .running && (!showsSetAction || model.nextExercise != nil)) {
+            if model.status == .paused || (model.status == .running && (!showsSetAction || model.nextExercise != nil || canLogTarget)) {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Finish Workout", systemImage: "stop.circle") { confirmFinish = true }
                         .labelStyle(.iconOnly)
@@ -311,7 +315,7 @@ struct WatchWorkoutView: View {
             } else {
                 workoutCount
                 if let previous = model.previousSet {
-                    lastSetLine(previous, title: "Last time")
+                    lastSetLine(previous, title: model.comparisonTitle)
                 }
                 if model.countsWithMotion, model.status == .running, let cue = model.movementCue,
                    model.reps == 0 || cue == .waitingForSamples || cue == .returnToStart || cue == .stayInArc {
@@ -384,7 +388,12 @@ struct WatchWorkoutView: View {
 
     private var setAction: some View {
         Group {
-            if model.nextExercise != nil {
+            if canLogTarget {
+                Button("Log \(model.activeGoal)") { model.logManualTarget() }
+                    .accessibilityLabel("Log \(model.activeGoal) reps")
+                    .accessibilityHint("Adjust the count before finishing the set.")
+                    .disabled(model.busy)
+            } else if model.nextExercise != nil {
                 Button("Done Set") { model.finishSet() }
                     .disabled(model.reps == 0)
             } else {
@@ -422,7 +431,7 @@ struct WatchWorkoutView: View {
                     .font(.caption.bold())
                 weightButton(model.nextLoad, slot: .next).disabled(model.busy)
                 if let previous = model.previousNextSet {
-                    lastSetLine(previous, title: "Last time")
+                    lastSetLine(previous, title: model.comparisonTitle)
                 } else if let last = model.lastLoadedSet(for: next, basis: model.nextLoad?.basis) {
                     lastSetLine(last, title: "Last logged")
                 }
