@@ -30,7 +30,7 @@ public struct WorkoutArchive {
     public func isPending(_ id: UUID) -> Bool { contents.pending.contains(id) }
 
     // Scan without sorting the entire archive on each Watch display update.
-    func comparableSet(exercise: Exercise, ordinal: Int, load: WorkoutLoad) -> RecordedWorkoutSet? {
+    func comparableSet(exercise: Exercise, ordinal: Int, load: WorkoutLoad, tempo: RepTempo?) -> RecordedWorkoutSet? {
         var latest: (date: Date, set: RecordedWorkoutSet)?
         for workout in contents.workouts where workout.completion != .interrupted {
             if let latest, latest.date >= workout.endedAt { continue }
@@ -38,6 +38,9 @@ public struct WorkoutArchive {
             guard let set = sets.dropFirst(ordinal).first, set.reps > 0,
                   let prior = set.load, prior.isValid, prior.basis == load.basis,
                   abs(prior.amount(in: .kilograms) - load.amount(in: .kilograms)) < 0.001 else { continue }
+            let plan = workout.plannedBlocks ?? []
+            let priorTempo = set.position > 0 && set.position <= plan.count ? plan[set.position - 1].tempo : nil
+            guard priorTempo == tempo else { continue }
             latest = (workout.endedAt, set)
         }
         return latest?.set
