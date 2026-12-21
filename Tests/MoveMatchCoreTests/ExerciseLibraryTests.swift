@@ -318,6 +318,57 @@ extension ExerciseLibraryTests {
         trace.rep(duration: 1.8, peak: 0.88)
         XCTAssertEqual(trace.reps, 1)
     }
+
+    func testSingleUncorroboratedGravityJumpCannotTurnPartialArcIntoRep() throws {
+        let cases: [(Exercise, Double)] = [(.lateralRaise, 0.81), (.frontRaise, 0.67), (.tricepsKickback, 0.76)]
+        for (exercise, peak) in cases {
+            for hz in [25.0, 40.0, 50.0] {
+                var trace = try ArmPathFixture(sign: 1, hz: hz, exercise: exercise)
+                trace.feed(position: 0, speed: 0)
+                trace.move(from: 0, to: peak)
+                for _ in 0..<10 { trace.feed(position: peak, speed: 0) }
+                trace.feed(position: 1, speed: 0)
+                trace.move(from: peak, to: 0)
+                XCTAssertEqual(trace.reps, 0, "\(exercise.name), \(hz) Hz")
+                trace.rep(duration: 2.4, peak: 1)
+                XCTAssertEqual(trace.reps, 1, "\(exercise.name) should still count the next full rep.")
+            }
+        }
+    }
+
+    func testSingleGravityJumpDoesNotCompleteAnUnfinishedReturn() throws {
+        let cases: [(Exercise, Double)] = [(.lateralRaise, 0.25), (.frontRaise, 0.30), (.tricepsKickback, 0.28)]
+        for (exercise, position) in cases {
+            var trace = try ArmPathFixture(sign: -1, hz: 40, exercise: exercise)
+            trace.feed(position: 0, speed: 0)
+            trace.move(from: 0, to: 1)
+            trace.move(from: 1, to: position)
+            for _ in 0..<12 { trace.feed(position: position, speed: 0) }
+            trace.feed(position: 0, speed: 0)
+            XCTAssertEqual(trace.reps, 0, exercise.name)
+            trace.move(from: position, to: 0)
+            XCTAssertEqual(trace.reps, 1, exercise.name)
+        }
+    }
+
+    func testFullContinuousArmRepsAcrossCalibrationRanges() throws {
+        let cases: [(Exercise, [Double])] = [
+            (.lateralRaise, [52, 83, 106]), (.frontRaise, [48, 82, 113]), (.tricepsKickback, [55, 78, 105])
+        ]
+        for (exercise, angles) in cases {
+            for angle in angles {
+                for sign in [-1.0, 1.0] {
+                    for hz in [25.0, 50.0] {
+                        var trace = try ArmPathFixture(sign: sign, hz: hz, exercise: exercise, calibrationDegrees: angle)
+                        trace.feed(position: 0, speed: 0)
+                        trace.curvedRep(duration: 2.45, tilt: 0.45)
+                        trace.curvedRep(duration: 3.3, tilt: 0.55)
+                        XCTAssertEqual(trace.reps, 2, "\(exercise.name), \(angle)°, wrist \(sign), \(hz) Hz")
+                    }
+                }
+            }
+        }
+    }
 }
 
 private struct ArmPathFixture {
@@ -329,10 +380,11 @@ private struct ArmPathFixture {
     var recording: MotionTrace
     var reps = 0
 
-    init(sign: Double, hz: Double, exercise: Exercise = .frontRaise) throws {
+    init(sign: Double, hz: Double, exercise: Exercise = .frontRaise, calibrationDegrees: Double? = nil) throws {
         self.sign = sign
         self.hz = hz
-        arc = exercise == .tricepsKickback ? .pi / 3 : .pi / 2
+        let degrees = calibrationDegrees ?? (exercise == .tricepsKickback ? 60 : 90)
+        arc = degrees * .pi / 180
         let calibration = try XCTUnwrap(MovementCalibration(
             exercise: exercise, bottom: .init(1, 0, 0), top: .init(cos(arc), sign * sin(arc), 0)
         ))
@@ -347,6 +399,16 @@ private struct ArmPathFixture {
             let position = peak * (1 - cos(phase)) / 2
             let speed = peak * arc * .pi / duration * sin(phase)
             feed(position: position, speed: speed, tilt: wristTurn * sin(phase / 2), gyroAxis: gyroAxis)
+        }
+    }
+
+    mutating func move(from start: Double, to end: Double) {
+        let steps = Int(hz)
+        for step in 1...steps {
+            let phase = Double(step) / Double(steps) * .pi
+            let position = start + (end - start) * (1 - cos(phase)) / 2
+            let speed = (end - start) * arc * .pi / 2 * sin(phase)
+            feed(position: position, speed: speed)
         }
     }
 

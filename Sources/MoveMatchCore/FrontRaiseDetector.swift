@@ -47,7 +47,7 @@ public struct FrontRaiseDetector: Sendable {
         let gap = sample.time - (lastUsableTime ?? sample.time)
         if gap > 0.20 { reset() }
         guard sample.rotation.length < 5.2, sample.acceleration.length < 1.1,
-              let reading = calibration.poses.measure(sample) else {
+              let reading = calibration.poses.measure(sample), reading.follows(filteredPoses, after: gap) else {
             cue = .stayInArc
             return false
         }
