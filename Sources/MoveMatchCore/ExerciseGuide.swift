@@ -34,17 +34,32 @@ public extension Exercise {
             .init(equipment: "No equipment", startPose: "Stand tall", endPose: "Lower into squat",
                   setup: "Stand with feet about shoulder-width apart and your weight balanced across both feet.",
                   movement: "Bend your hips and knees to sit down and back to a comfortable depth. Let your knees follow your toes.",
-                  finish: "Press through your feet to stand tall. Tap Add Rep on Apple Watch.")
+                  finish: "Press through your feet to stand tall.")
         case .dumbbellShoulderPress:
             .init(equipment: "Dumbbells", startPose: "Weights at shoulders", endPose: "Press overhead",
                   setup: "Sit or stand tall. Hold the dumbbells at shoulder height with your forearms upright.",
                   movement: "Press the dumbbells overhead without leaning back.",
-                  finish: "Lower the dumbbells to shoulder height. Tap Add Rep on Apple Watch.")
+                  finish: "Lower the dumbbells to shoulder height.")
+        case .gobletSquat:
+            .init(equipment: "One dumbbell", startPose: "Weight at chest", endPose: "Squat down",
+                  setup: "Hold one dumbbell upright close to your chest with both hands. Stand with feet about shoulder-width apart.",
+                  movement: "Bend your hips and knees together. Keep the weight close and your heels down as you lower to a comfortable depth.",
+                  finish: "Push through both feet to stand. Log the weight of the single dumbbell as the total.")
+        case .dumbbellFloorPress:
+            .init(equipment: "Two dumbbells", startPose: "Upper arms on floor", endPose: "Press up",
+                  setup: "Lie on your back with knees bent and feet flat. Hold a dumbbell in each hand with wrists above elbows.",
+                  movement: "Press both weights above your chest while keeping your shoulders on the floor.",
+                  finish: "Lower slowly until your upper arms touch the floor. Pause without bouncing.")
+        case .bentOverRow:
+            .init(equipment: "Two dumbbells", startPose: "Hinge forward", endPose: "Row to ribs",
+                  setup: "Hold a dumbbell in each hand. Soften your knees and hinge from the hips with a neutral back. Let your arms hang.",
+                  movement: "Draw both elbows toward your hips and bring the weights toward your lower ribs. Keep your torso still.",
+                  finish: "Lower both weights under control until your arms hang again.")
         case .singleArmDumbbellRow:
             .init(equipment: "Dumbbell and bench", startPose: "Arm hanging", endPose: "Pull toward hip",
                   setup: "Support yourself on a bench with your free hand. Let the working arm hang below your shoulder.",
                   movement: "Pull your elbow back toward your hip while keeping your torso still.",
-                  finish: "Lower the dumbbell to the start. Tap Add Rep on Apple Watch and use a separate set for each side.")
+                  finish: "Lower the dumbbell to the start. Use a separate set for each side.")
         }
     }
 }

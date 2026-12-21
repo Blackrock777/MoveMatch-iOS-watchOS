@@ -15,7 +15,8 @@ public enum MovementCalibration: Sendable {
             self = .frontRaise(calibration)
         case .tricepsKickback:
             self.init(style: .tricepsKickback, bottom: bottom, top: top)
-        case .bodyweightSquat, .dumbbellShoulderPress, .singleArmDumbbellRow:
+        case .bodyweightSquat, .dumbbellShoulderPress, .singleArmDumbbellRow,
+             .gobletSquat, .dumbbellFloorPress, .bentOverRow:
             return nil
         }
     }

@@ -68,6 +68,8 @@ struct PhoneExerciseGuide: View {
                 }
                 if exercise.usesMotion {
                     cue("Watch counting", "Wear the Watch on the moving arm. Calibrate both poses with the grip you’ll use during the set. Return to the start to count a rep.")
+                } else {
+                    cue("Log after the set", "Put the weights down, then tap Log on your Watch to enter the target count. Adjust with minus or plus before you finish the set.")
                 }
             }
             .padding()
