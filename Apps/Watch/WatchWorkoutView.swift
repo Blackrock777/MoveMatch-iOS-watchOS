@@ -163,6 +163,7 @@ struct WatchWorkoutView: View {
                 ForEach(Array(routine.blocks.enumerated()), id: \.offset) { _, block in
                     Text("\(block.exercise.selectionTitle) · \(block.sets) × \(block.reps)")
                         .font(.caption)
+                    if let tempo = block.tempo { Text(tempo.cue).font(.caption2) }
                     if let load = block.load {
                         Text(WorkoutDisplay.load(load)).font(.caption2).foregroundStyle(.secondary)
                     }
@@ -314,6 +315,9 @@ struct WatchWorkoutView: View {
                 restPanel
             } else {
                 workoutCount
+                if let tempo = model.tempo {
+                    Label(tempo.cue, systemImage: "metronome").font(.caption).foregroundStyle(.cyan)
+                }
                 if let previous = model.previousSet {
                     lastSetLine(previous, title: model.comparisonTitle)
                 }
@@ -429,6 +433,7 @@ struct WatchWorkoutView: View {
             if let next = model.nextExercise, let target = model.nextTargetReps {
                 Text("Next · \(next.name) · \(WorkoutDisplay.repetitions(target))")
                     .font(.caption.bold())
+                if let tempo = model.nextTempo { Text(tempo.cue).font(.caption) }
                 weightButton(model.nextLoad, slot: .next).disabled(model.busy)
                 if let previous = model.previousNextSet {
                     lastSetLine(previous, title: model.comparisonTitle)

@@ -134,6 +134,8 @@ final class WatchWorkoutModel {
     }
     var isCalibratingWorkout: Bool { run != nil && setPhase == .preparing }
     var reps: Int { run?.reps ?? 0 }
+    var tempo: RepTempo? { run?.tempo }
+    var nextTempo: RepTempo? { run?.nextTempo }
     var activeGoal: Int { run?.targetReps ?? manualBlock.reps }
     var setPosition: Int { run?.setPosition ?? 1 }
     var setCount: Int { run?.setCount ?? manualBlock.sets }

@@ -134,6 +134,18 @@ struct RoutineEditor: View {
                         Text("Use up to \(WorkoutRoutine.maximumNameLength) characters.").font(.footnote)
                     }
                 }
+                if blocks.contains(where: { $0.value.load?.isValid == true }) {
+                    Section {
+                        NavigationLink {
+                            NextWorkoutReview(routine: routine, history: model.workouts) { updated in
+                                guard updated.count == blocks.count else { return }
+                                for index in updated.indices { blocks[index].value = updated[index] }
+                            }
+                        } label: {
+                            Label("Progress at the same weight", systemImage: "chart.line.uptrend.xyaxis")
+                        }
+                    }
+                }
                 Section("Exercises") {
                     if blocks.count > WorkoutRoutine.maximumBlocks {
                         Text("Keep up to \(WorkoutRoutine.maximumBlocks) blocks to save this routine.")
@@ -147,7 +159,16 @@ struct RoutineEditor: View {
                                     Text(exercise.selectionTitle).tag(exercise)
                                 }
                             }
-                            .onChange(of: block.value.exercise) { _, _ in block.value.load = nil }
+                            .onChange(of: block.value.exercise) { _, _ in
+                                block.value.load = nil
+                                block.value.tempo = nil
+                            }
+                            Picker("Tempo cue", selection: $block.value.tempo) {
+                                Text("Off").tag(nil as RepTempo?)
+                                ForEach(RepTempo.allCases, id: \.self) { tempo in
+                                    Text(tempo.cue).tag(Optional(tempo))
+                                }
+                            }
                             Stepper("Sets · \(block.value.sets)", value: $block.value.sets, in: WorkoutBlock.setRange)
                             Stepper("Reps per set · \(block.value.reps)", value: $block.value.reps, in: WorkoutBlock.repRange)
                             Stepper("Rest · \(block.value.restSeconds) seconds", value: $block.value.restSeconds,
@@ -172,6 +193,9 @@ struct RoutineEditor: View {
                                 Text(block.value.exercise.selectionTitle)
                                 Text("\(block.value.sets) × \(block.value.reps) · \(block.value.restSeconds)s rest")
                                     .font(.caption).foregroundStyle(.secondary)
+                                if let tempo = block.value.tempo {
+                                    Text(tempo.cue).font(.caption).foregroundStyle(.cyan)
+                                }
                                 if let load = block.value.load, load.isValid {
                                     Text(WorkoutDisplay.load(load)).font(.caption).foregroundStyle(.secondary)
                                 }
@@ -201,6 +225,89 @@ struct RoutineEditor: View {
                 }
                 ToolbarItem(placement: .bottomBar) { EditButton() }
             }
+        }
+    }
+}
+
+private struct NextWorkoutReview: View {
+    let routine: WorkoutRoutine
+    let history: [WorkoutSummary]
+    let apply: ([WorkoutBlock]) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var choices: [Int: FixedWeightProgression.Option] = [:]
+
+    var body: some View {
+        let reviews = FixedWeightProgression.review(routine, history: history)
+        List {
+            Section {
+                Text("Keep the same weights. When you hit every target twice, choose one change per exercise or keep your plan.")
+                Text("Check your logged reps first. Tempo is a reminder, not a measured result.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            ForEach(reviews.indices, id: \.self) { index in
+                let review = reviews[index]
+                let choice = choices[index] ?? .repeatPlan
+                let next = review.applying(choice)
+                Section(review.block.exercise.name) {
+                    if let load = review.block.load {
+                        Text(WorkoutDisplay.load(load)).font(.headline)
+                        if !review.previous.isEmpty {
+                            LabeledContent("Previous", value: counts(review.previous))
+                        }
+                        if !review.latest.isEmpty {
+                            LabeledContent("Latest", value: counts(review.latest))
+                        }
+                        if review.options.count > 1 {
+                            Picker("Next step", selection: Binding(
+                                get: { choice }, set: { choices[index] = $0 }
+                            )) {
+                                ForEach(review.options, id: \.self) { option in
+                                    Text(title(option)).tag(option)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                        } else if review.ready {
+                            Text("At the current plan limits. Keep this target or edit the routine.").font(.footnote)
+                        } else if routine.blocks.filter({ $0.exercise == review.block.exercise }).count > 1 {
+                            Text("Use one block for this exercise to compare it.").font(.footnote)
+                        } else if review.latest.isEmpty {
+                            Text("No matching sessions yet. Keep this target to start a comparison.").font(.footnote)
+                        } else {
+                            Text("Repeat this target until you meet it in two matching workouts in a row.").font(.footnote)
+                        }
+                    } else {
+                        Text("Add a weight in the editor to compare sets.").font(.footnote)
+                    }
+                    LabeledContent("Next workout", value: "\(next.sets) × \(next.reps) reps")
+                        .foregroundStyle(.cyan)
+                    if let tempo = next.tempo { Text(tempo.cue).font(.footnote) }
+                }
+            }
+            Section {
+                Button("Apply to draft") {
+                    apply(reviews.indices.map { reviews[$0].applying(choices[$0] ?? .repeatPlan) })
+                    dismiss()
+                }
+                .disabled(!reviews.indices.contains { reviews[$0].applying(choices[$0] ?? .repeatPlan) != reviews[$0].block })
+            } footer: {
+                Text("Matching workouts have the same weight, load type, set count, target, planned rest and tempo. Save your draft to send it to the Watch.")
+            }
+        }
+        .navigationTitle("Same weight")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func counts(_ reps: [Int]) -> String {
+        reps.map { $0.formatted() }.joined(separator: " · ")
+    }
+
+    private func title(_ option: FixedWeightProgression.Option) -> String {
+        switch option {
+        case .repeatPlan: "Keep target"
+        case .addRep: "Add 1 rep per set"
+        case .addSet: "Add 1 set"
+        case .controlled: RepTempo.controlled.cue
+        case .paused: RepTempo.paused.cue
         }
     }
 }

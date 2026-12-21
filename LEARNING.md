@@ -79,3 +79,9 @@ First describe a specific variant, collect labelled physical traces and record c
 The One Pair builder creates ordinary workout blocks. A 6 kg pair means 6 kg total for a goblet squat using one dumbbell and 6 kg per hand for a floor press. The Watch looks for the same exercise and set number within that exercise, so moving rows earlier does not turn a second row set into a comparison with a squat. It compares normalized mass within one gram and keeps total and per-hand entries separate. Interrupted sessions and zero counts are excluded. Explicit Repeat Workout still compares against the chosen session.
 
 Manual target entry only works on an empty, running manual set. The user can adjust the result before finishing. These entries never become sensor detections. See the [paired-device test](Docs/ONE-PAIR.md).
+
+## Why fixed-weight progression uses two workouts
+
+A total of 16 reps could be 8 and 8 or 10 and 6. Only the first pair meets both targets for two sets of eight. FixedWeightProgression checks individual sets from the two most recent matching, distinct, fully logged sessions. Two is a product rule for this prototype. It is not a physiological threshold. The choices use the user's recorded performance and never change their weight or save automatically.
+
+An optional tempo field travels in the routine block, Watch checkpoint and saved plan. Legacy blocks decode with no cue. A three-second lowering instruction describes intent. Measured wrist motion, where available, remains separate. When replaying a workout, blocks with different tempo cues stay separate.
