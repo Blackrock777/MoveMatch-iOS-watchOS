@@ -73,7 +73,7 @@ public struct ArmArcDetector: Sendable {
         if gap > 0.20 { resetCandidate() }
 
         guard sample.rotation.length < 4.5, sample.acceleration.length < 0.9,
-              let reading = calibration.poses.measure(sample) else {
+              let reading = calibration.poses.measure(sample), reading.follows(filteredPoses, after: gap) else {
             return false
         }
 

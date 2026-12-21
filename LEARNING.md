@@ -26,15 +26,17 @@ An accelerometer measures linear acceleration. The raw signal includes gravity. 
 
 **Bicep Curl** calibrates an arm-down pose and a curled pose. It measures the three-dimensional angle between the current gravity vector and each captured pose. A low-pass filter smooths both distances. The detector follows bottom, rising, raised, falling and bottom, with distinct thresholds for entering and leaving an endpoint. The gyroscope estimates how each pose distance is changing to confirm motion toward the top and back toward the start. The wrist can take a curved path between the two poses.
 
-**Lateral Raise and Triceps Kickback (Experimental)** share a tracker with distinct calibration ranges, target zones and return timing. It checks that gravity reaches both calibrated poses in three dimensions and that the gyroscope supports the travel on each leg. No pause at either pose is required during a rep. Similar wrist rotations can imitate either exercise. The sensor observes the Watch’s motion, so calibration cannot isolate the shoulder or elbow.
+**Lateral Raise and Triceps Kickback** share a tracker with distinct calibration ranges, target zones and return timing. It checks that gravity reaches both calibrated poses in three dimensions and that the gyroscope supports the travel on each leg. A continuous rep can reverse without a hold. Similar wrist rotations can imitate either exercise. The sensor observes the Watch’s motion, so calibration cannot isolate the shoulder or elbow.
 
-**Front Raise (Experimental)** checks the same three-dimensional pose distances with a separate tracker tuned for a smooth change of direction and no pause at the top. **Bodyweight Squat**, **Dumbbell Shoulder Press** and **Single-Arm Dumbbell Row** use manual logging and skip wrist calibration. The iPhone exercise guide draws original poses from joint positions. Workout summaries store raw sensor counts separately from logged counts for fully automatic sets. [Physical validation steps](Docs/EXERCISE-VALIDATION.md)
+**Front Raise** checks the same three-dimensional pose distances with a separate tracker tuned for a smooth change of direction. Both raise trackers and the kickback tracker check that changes in gravity direction are plausible given the adjacent gyroscope tilt rates before smoothing. This keeps a single implausible endpoint from promoting a partial rep. **Bodyweight Squat**, **Dumbbell Shoulder Press** and **Single-Arm Dumbbell Row** use manual logging and skip wrist calibration. The iPhone exercise guide draws original poses from joint positions. Workout summaries store raw sensor counts separately from logged counts for fully automatic sets. [Physical validation steps](Docs/EXERCISE-VALIDATION.md)
 
 ## From reps to sets
 
 A `WorkoutBlock` gives one exercise, set count, rep target and rest duration. `WorkoutRun` turns those blocks into an ordered series. The goal gives one haptic per set. **Done Set** closes the current set with the logged reps and starts rest. Rest expiry makes the next set ready. **Resume This Set** reopens the current set. Exercise changes require calibration again.
 
 **Count Manually** lets you skip calibration or switch during a set while keeping your logged reps. The mode stays active for consecutive sets of that exercise. A mixed sensor and manual set is excluded from automatic count comparisons because the sensor observed only part of it.
+
+**Recalibrate** refreshes both poses within an active set. The previous reps and sensor count stay with the set. Wrist range and tempo estimates restart with the new reference poses.
 
 Workout time uses device uptime, includes programmed rest and excludes explicit pauses. Rest uses the same monotonic clock, so a change to the device’s wall clock does not jump the countdown. The phone uses the Watch’s most recent deadline for the live countdown and shows the last received data when updates are delayed.
 

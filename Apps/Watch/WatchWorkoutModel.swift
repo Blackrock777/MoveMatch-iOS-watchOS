@@ -132,7 +132,7 @@ final class WatchWorkoutModel {
         if screen == .calibration, let first = preparedBlocks.first { return first.exercise }
         return selectedRoutine?.blocks.first?.exercise ?? manualBlock.exercise
     }
-    var isBetweenExercises: Bool { run != nil && setPhase == .preparing }
+    var isCalibratingWorkout: Bool { run != nil && setPhase == .preparing }
     var reps: Int { run?.reps ?? 0 }
     var activeGoal: Int { run?.targetReps ?? manualBlock.reps }
     var setPosition: Int { run?.setPosition ?? 1 }
@@ -241,7 +241,7 @@ final class WatchWorkoutModel {
     func calibrationAction() {
         guard !busy, !capturing, status != .paused else { return }
         if calibrationStep == .ready {
-            if isBetweenExercises {
+            if isCalibratingWorkout {
                 run?.finishCalibration()
                 screen = .live
                 beginTracking()
@@ -316,6 +316,18 @@ final class WatchWorkoutModel {
             persistCheckpoint()
             publish(force: true)
         }
+    }
+
+    func recalibrateCurrentSet() {
+        guard screen == .live, status == .running, setPhase == .lifting, countsWithMotion, !busy else { return }
+        stopCapture()
+        detector = nil
+        analyzer = nil
+        run?.updateMovementAnalysis(nil)
+        run?.requireCalibration()
+        showCalibration()
+        persistCheckpoint()
+        publish(force: true)
     }
 
     private func startWorkout(manualCounting: Bool = false) {

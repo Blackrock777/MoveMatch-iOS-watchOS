@@ -6,6 +6,8 @@ struct CalibratedPoseArc: Sendable {
         let startDistance: Double
         let endDistance: Double
         let velocity: Double
+        let gravity: Vector3
+        let tiltRate: Double
 
         var progress: Double { (1 + startDistance - endDistance) / 2 }
 
@@ -14,8 +16,16 @@ struct CalibratedPoseArc: Sendable {
             return .init(
                 startDistance: previous.startDistance + alpha * (startDistance - previous.startDistance),
                 endDistance: previous.endDistance + alpha * (endDistance - previous.endDistance),
-                velocity: velocity
+                velocity: velocity, gravity: gravity, tiltRate: tiltRate
             )
+        }
+
+        func follows(_ previous: Self?, after interval: TimeInterval) -> Bool {
+            guard let previous else { return true }
+            // A gravity change needs corresponding wrist rotation. Leave room for sensor
+            // noise and changes in speed between the two gyroscope samples.
+            let maximumChange = max(previous.tiltRate, tiltRate) * interval + 0.12
+            return gravity.dot(previous.gravity) >= cos(min(.pi, maximumChange))
         }
     }
 
@@ -40,7 +50,8 @@ struct CalibratedPoseArc: Sendable {
         let fromStart = distance(to: start, gravity: gravity, change: change)
         let fromEnd = distance(to: end, gravity: gravity, change: change)
         return .init(startDistance: fromStart.angle / range, endDistance: fromEnd.angle / range,
-                     velocity: (fromStart.rate - fromEnd.rate) / (2 * range))
+                     velocity: (fromStart.rate - fromEnd.rate) / (2 * range),
+                     gravity: gravity, tiltRate: change.length)
     }
 
     private func distance(to pose: Vector3, gravity: Vector3, change: Vector3) -> (angle: Double, rate: Double) {

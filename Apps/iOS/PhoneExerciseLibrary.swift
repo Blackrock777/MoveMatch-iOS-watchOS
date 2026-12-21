@@ -66,9 +66,8 @@ struct PhoneExerciseGuide: View {
                     cue(exercise.guide.endPose, exercise.guide.movement)
                     cue("Return", exercise.guide.finish)
                 }
-                if exercise.isExperimental {
-                    Text("Test the count on your Watch before relying on it in a workout.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                if exercise.usesMotion {
+                    cue("Watch counting", "Wear the Watch on the moving arm. Calibrate both poses with the grip you’ll use during the set. Return to the start to count a rep.")
                 }
             }
             .padding()
