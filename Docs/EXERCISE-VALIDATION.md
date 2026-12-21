@@ -8,9 +8,12 @@ Open **Today → Exercise Guide** on iPhone. Each movement has an offline illust
 | Lateral raise | Calibrated sideways arc | Raise to the side, repeat with new calibration on the other wrist, and try a forward reach during a separate control trial |
 | Front raise | Calibrated forward arc | Start at the thigh, raise forward, and return fully. Test each wrist and try a partial raise during a separate control trial |
 | Triceps kickback | Calibrated elbow-extension arc | Keep the working upper arm steady and use the Watch wrist. Vary pace, then try changing the upper-arm angle during a separate control trial |
-| Bodyweight squat | Tap **Add Rep** on Watch | Confirm the count, set goals, rest and routine transitions while logging manually |
-| Dumbbell shoulder press | Tap **Add Rep** on Watch | Confirm manual counting and notes in the iPhone exercise guide |
-| Single-arm dumbbell row | Tap **Add Rep** on Watch | Use a separate set for each side. Check exercise history and routine transitions |
+| Bodyweight squat | Log target or adjust manually | Confirm the count, set goals, rest and routine transitions while logging manually |
+| Dumbbell shoulder press | Log target or adjust manually | Confirm manual counting and notes in the iPhone exercise guide |
+| Single-arm dumbbell row | Log target or adjust manually | Use a separate set for each side. Check exercise history and routine transitions |
+| Goblet squat | Manual | Check the single dumbbell is logged as total weight |
+| Dumbbell floor press | Manual | Check the load per hand and a below-target set |
+| Bent-over dumbbell row | Manual | Verify a separate history from the single-arm row |
 
 The motion exercises compare gravity with both calibrated poses in three dimensions. The gyroscope must support movement toward the raised pose and back toward the start. Each exercise has its own pose thresholds and timing, and a curved wrist path can still qualify. Select the intended exercise manually. Similar wrist trajectories can register as the chosen movement. The squat, shoulder press and row use manual logging where wrist orientation gives insufficient evidence about the movement.
 
@@ -42,3 +45,5 @@ Use **Recalibrate** after changing the grip or moving the Watch. Use **Count Man
 - The engineering review documents the checked code and dataset references, their star counts and the changes made in MoveMatch. [Engineering review](ENGINEERING-REVIEW.md)
 - The Free Exercise DB README flags separate provenance for exercise photography. MoveMatch’s animations have no dependency on that image collection. [Free Exercise DB on GitHub](https://github.com/yuhonas/free-exercise-db#copyright-and-license)
 - Exercise cue references. [ACE Bodyweight Squat](https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/) · [ACE exercise library](https://www.acefitness.org/resources/everyone/exercise-library/) · [NSCA Basics of Strength and Conditioning](https://www.nsca.com/contentassets/116c55d64e1343d2b264e05aaf158a91/basics_of_strength_and_conditioning_manual.pdf)
+
+Guide references for the new illustrations include [ACE goblet squat](https://www.acefitness.org/resources/everyone/exercise-library/362/goblet-squat/), [Muscle & Strength floor press](https://www.muscleandstrength.com/exercises/dumbbell-floor-press.html) and [Mayo Clinic bent-over row](https://www.mayoclinic.org/healthy-lifestyle/fitness/multimedia/bent-over-row/vid-20084680).

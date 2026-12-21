@@ -3,6 +3,7 @@ import SwiftUI
 
 struct PhoneRoutinesView: View {
     let model: PhoneWorkoutModel
+    @Binding var showOnePair: Bool
     @State private var draft: WorkoutRoutine?
     @State private var amount = ""
     @State private var unit = WorkoutLoad.Unit.kilograms
@@ -24,18 +25,18 @@ struct PhoneRoutinesView: View {
             }
             if canCreate {
                 Section {
-                    DisclosureGroup {
-                        HStack {
+                    DisclosureGroup(isExpanded: $showOnePair) {
+                        VStack(alignment: .leading, spacing: 12) {
                             TextField("Weight per dumbbell", text: $amount)
                                 .keyboardType(.decimalPad)
                             Picker("Unit", selection: $unit) {
                                 ForEach(WorkoutLoad.Unit.allCases, id: \.self) { Text($0.symbol).tag($0) }
                             }
                             .pickerStyle(.segmented)
-                            .frame(maxWidth: 112)
+                            .frame(maxWidth: 180)
                         }
                         Stepper("Sets per exercise · \(sets)", value: $sets, in: WorkoutBlock.setRange)
-                        Text("Use one weight for squats and both for presses and rows. Start with 8 reps and 60 seconds of rest. Adjust or remove any exercise before saving.")
+                        Text("Hold one dumbbell for squats and both for presses and rows. The draft uses 8 reps and 60 seconds of rest. Edit or remove any exercise before saving.")
                             .font(.footnote).foregroundStyle(.secondary)
                         if !amount.isEmpty && onePair == nil {
                             Text("Enter a weight from 0.25 to 1,000 without thousands separators.").font(.footnote)

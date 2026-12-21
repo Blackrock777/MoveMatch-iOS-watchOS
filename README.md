@@ -4,6 +4,9 @@ MoveMatch is a native iPhone and Apple Watch gym assistant for Apple Developer A
 
 ## Features
 
+- **One pair, no bench** builds an editable goblet squat, dumbbell floor press and bent-over row routine from the weight of one dumbbell. Open **Routines** on iPhone. Update both devices before syncing these new exercises. [Product review and test walkthrough](Docs/ONE-PAIR.md)
+- For any manual exercise, tap **Log 8** on an empty set with a target of eight, adjust the count and finish the set. Watch shows the last matching set at the same weight when available, even after reordering exercises.
+
 - Choose Bicep Curl, Lateral Raise, Front Raise or Triceps Kickback for calibrated Watch counting. Log Bodyweight Squats, Dumbbell Shoulder Presses and Single-Arm Dumbbell Rows manually. **Recalibrate** on Watch after a grip or wrist change to keep logging the same set.
 - Open **Today → Exercise Guide** for original offline demonstrations with playback, pose controls and written cues. Open a synced set’s **Compare Rep Count** to compare raw Watch detections with an independent hand tally. [Exercise testing guide](Docs/EXERCISE-VALIDATION.md)
 - Configure sets, reps and rest for a quick workout. The Watch gives a goal haptic and keeps counting. Tap **Done Set** when you put the weight down to start rest, even if you finished below your target. Skip rest, add 15 seconds, or start the next set when ready.
